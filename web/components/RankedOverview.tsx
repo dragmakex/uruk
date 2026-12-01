@@ -1,7 +1,6 @@
 import type { RunSnapshot } from "@/lib/types";
 import { formatDelta } from "@/lib/format";
 import "./ranked-overview.css";
-import { EvidenceBadge } from "./EvidenceBadge";
 
 /** A bounded view of the service's ranking, never a second client-side sort. */
 export function RankedOverview({ snapshot }: { snapshot: RunSnapshot }) {
@@ -27,7 +26,6 @@ export function RankedOverview({ snapshot }: { snapshot: RunSnapshot }) {
                   : item.rating.toLocaleString("en-US", { maximumFractionDigits: 0 })}</span>
                 <h3>{item.title}</h3>
                 <span className="micro">{delta === null ? "Δ unavailable" : `Δ ${formatDelta(delta)}`}{item.stale_rating ? " (stale)" : ""}</span>
-                <EvidenceBadge item={item} />
               </li>
             );
           })}

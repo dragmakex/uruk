@@ -23,7 +23,6 @@ Respond with a single JSON object and no other text:
 
 {
   "assessment_text": "<concise overall judgement>",
-  "proposed_assessment": "untested" | "plausible" | "inconclusive",
   "objections": [
     {"description": "<the problem>", "fatal": <bool>,
      "targets": "<which assumption or claim>",

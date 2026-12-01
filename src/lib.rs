@@ -31,8 +31,6 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("serialization: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("assessment rejected: {0}")]
-    Assessment(#[from] records::AssessmentError),
     #[error("validation: {0}")]
     Validation(String),
     #[error("permission denied: {0}")]
@@ -70,7 +68,6 @@ impl Error {
             Error::Storage(_) | Error::Migration(_) => "storage",
             Error::Io(_) => "io",
             Error::Json(_) => "serialization",
-            Error::Assessment(_) => "assessment_rejected",
             Error::Validation(_) => "validation",
             Error::Permission(_) => "permission",
             Error::Budget(_) => "budget",

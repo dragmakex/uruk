@@ -32,7 +32,6 @@ Respond with a single JSON object and no other text:
      "observable": "<what would be seen if it failed>"}
   ],
   "assessment_text": "<overall walkthrough judgement>",
-  "proposed_assessment": "untested" | "plausible" | "inconclusive",
   "objections": [
     {"description": "...", "fatal": <bool>, "targets": "...",
      "suggested_check": "..."}

@@ -99,7 +99,6 @@ pub async fn review(
         item_hash: item.content_hash.clone(),
         strategy,
         assessment_text: output.assessment_text.clone(),
-        proposed_assessment: output.proposed_assessment,
         evidence: links,
         objections: output.objections.iter().cloned().map(Into::into).collect(),
         unknowns: output.unknowns.clone(),
@@ -110,7 +109,6 @@ pub async fn review(
             .filter_map(|r| serde_json::to_value(r).ok())
             .collect(),
         observations: vec![],
-        explanatory_label: None,
         score: None,
         author: Author::Agent {
             role: Role::Reflection.as_str().to_string(),
@@ -146,12 +144,6 @@ pub async fn review_observations(
     let output: ObservationReviewOutput = outputs::parse(&completion.text)?;
     output.validate()?;
 
-    // The effective label applies the non-discriminating-observation rule, and
-    // the proposed assessment is capped so a label alone cannot establish
-    // support or refutation (SPEC §5, §15.4).
-    let label = output.effective_label();
-    let proposed = output.proposed_assessment();
-
     let observations = output
         .observations
         .iter()
@@ -164,7 +156,6 @@ pub async fn review_observations(
                 consistent_with_hypothesis: o.consistent_with_hypothesis,
                 expected_regardless: o.expected_regardless,
                 alternative_explanations: o.alternative_explanations.clone(),
-                label: o.label,
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -176,15 +167,6 @@ pub async fn review_observations(
     if !output.disproof.is_empty() {
         assessment_text.push_str(&format!("\n\nDisproof analysis: {}", output.disproof));
     }
-    if label != output.label {
-        assessment_text.push_str(&format!(
-            "\n\nNote: the reported label `{}` was adjusted to `{}` because every \
-             extracted observation would be expected whether or not the hypothesis \
-             holds (SPEC §15.4).",
-            output.label.as_str(),
-            label.as_str()
-        ));
-    }
 
     let review = Review {
         id: ReviewId::new(),
@@ -194,7 +176,6 @@ pub async fn review_observations(
         item_hash: item.content_hash.clone(),
         strategy: ReviewStrategy::Observation,
         assessment_text,
-        proposed_assessment: proposed,
         evidence: vec![],
         objections: vec![],
         unknowns: if output.uncertainty.is_empty() {
@@ -205,7 +186,6 @@ pub async fn review_observations(
         next_actions: vec![],
         execution_requests: vec![],
         observations,
-        explanatory_label: Some(label),
         score: None,
         author: Author::Agent {
             role: Role::Reflection.as_str().to_string(),

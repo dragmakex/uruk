@@ -124,11 +124,10 @@ pub async fn research_overview(ctx: &AgentContext) -> Result<Overview> {
         .iter()
         .map(|s| {
             format!(
-                "- [{}] {} ({}, {}{})",
+                "- [{}] {} ({}{})",
                 s.id,
                 s.title,
                 s.kind.as_str(),
-                s.assessment.as_str(),
                 match s.rating {
                     Some(r) =>
                         format!(", Elo {r:.0}{}", if s.stale_rating { " STALE" } else { "" }),
@@ -279,14 +278,12 @@ async fn render_records(ctx: &AgentContext) -> Result<String> {
     if !items.is_empty() {
         out.push_str("## Items\n\n");
         for item in &items {
-            let assessment = ctx.store.current_assessment(&item.id).await?;
             let disposition = ctx.store.get_disposition(&item.id).await?;
             out.push_str(&format!(
-                "[{}] {} ({}, assessment: {}, disposition: {})\n{}\n\n",
+                "[{}] {} ({}, disposition: {})\n{}\n\n",
                 item.id,
                 item.title,
                 item.kind.as_str(),
-                assessment.as_str(),
                 disposition.as_str(),
                 clip(&item.content, 2_000)
             ));

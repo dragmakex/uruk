@@ -42,7 +42,6 @@ async fn human_report_explains_only_the_top_five_active_candidates() {
     assert!(top.contains("**How it works**"));
     assert!(top.contains("**What trying it would involve**"));
     assert!(top.contains("**What to read**"));
-    assert!(top.contains("Not tested yet"));
     assert!(top.contains("not a probability"));
 }
 
@@ -150,18 +149,7 @@ async fn current_assessment_links_are_explained_even_when_the_original_link_was_
         limits: Some("No out-of-condition inference".into()),
         ..context
     };
-    f.store
-        .record_assessment(&AssessmentRecord {
-            item_id: item.id,
-            assessment: Assessment::Supported,
-            basis_review: Some(review.id),
-            basis_decision: None,
-            evidence: vec![supporting],
-            rationale: "Interpreted the scoped measurement".into(),
-            assessed_at: OffsetDateTime::now_utc(),
-        })
-        .await
-        .unwrap();
+    f.store.link_evidence(&supporting).await.unwrap();
     let export = report::export_run(&f.store, &f.run_id).await.unwrap();
     let markdown = tokio::fs::read_to_string(export.dir.join("REPORT.md"))
         .await
@@ -173,21 +161,15 @@ async fn current_assessment_links_are_explained_even_when_the_original_link_was_
         .split(report::REPORT_SECTIONS[1])
         .next()
         .unwrap();
-    assert!(
-        top.contains("**Supports this idea** (used in the current assessment)"),
-        "{top}"
-    );
+    assert!(top.contains("**Supports this idea**"), "{top}");
     for text in [
-        "Interpreted the scoped measurement",
         "No out-of-condition inference",
         "A single-condition measurement",
         "Only one condition was measured",
         "Repeat at a second condition",
         "Cross-condition effect is unknown",
         "Run the second-condition check",
-        "Background only; not used in the current assessment",
     ] {
         assert!(top.contains(text), "missing {text}: {top}");
     }
-    assert!(top.contains("Evidence supports this idea within its stated limits"));
 }

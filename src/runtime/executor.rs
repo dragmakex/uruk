@@ -211,67 +211,11 @@ async fn run_reflection(ctx: &AgentContext, task: &Task, batch: &mut RecordBatch
     };
 
     let review = reviewed.review;
-    let links = review.evidence.clone();
-
-    // Kinds of every linked evidence item, whether new in this batch or
-    // already stored, so the assessment is derived on the same basis the
-    // store's gate will check.
-    let mut kinds = Vec::with_capacity(links.len());
-    for link in &links {
-        let kind = match reviewed
-            .new_evidence
-            .iter()
-            .find(|e| e.id == link.evidence_id)
-        {
-            Some(e) => e.kind,
-            None => ctx.store.get_evidence(&link.evidence_id).await?.kind,
-        };
-        kinds.push(kind);
-    }
-    let assessment = derive_assessment(review.proposed_assessment, &links, &kinds);
-
     batch.evidence.extend(reviewed.new_evidence);
-    batch.links.extend(links.clone());
-    batch.assessments.push(AssessmentRecord {
-        item_id: item.id.clone(),
-        assessment,
-        basis_review: Some(review.id.clone()),
-        basis_decision: None,
-        evidence: links,
-        rationale: review.assessment_text.clone(),
-        assessed_at: OffsetDateTime::now_utc(),
-    });
+    batch.links.extend(review.evidence.clone());
 
     batch.reviews.push(review);
     Ok(())
-}
-
-/// The assessment the evidence actually warrants (SPEC §4.3).
-///
-/// Empirical evidence in both directions is `Contested`; in one direction
-/// `Supported` or `Refuted`; otherwise the review's own proposal stands,
-/// which validation already capped below `Supported`. The store's gate
-/// re-checks this on commit.
-pub fn derive_assessment(
-    proposed: Assessment,
-    links: &[EvidenceLink],
-    kinds: &[EvidenceKind],
-) -> Assessment {
-    let empirical = |relation: EvidenceRelation| {
-        links
-            .iter()
-            .zip(kinds)
-            .any(|(l, k)| l.relation == relation && k.is_empirical())
-    };
-    match (
-        empirical(EvidenceRelation::Supports),
-        empirical(EvidenceRelation::Contradicts),
-    ) {
-        (true, true) => Assessment::Contested,
-        (true, false) => Assessment::Supported,
-        (false, true) => Assessment::Refuted,
-        (false, false) => proposed,
-    }
 }
 
 async fn run_ranking(ctx: &AgentContext, task: &Task, batch: &mut RecordBatch) -> Result<()> {
@@ -681,49 +625,5 @@ mod tests {
             justification: "j".into(),
             limits: None,
         }
-    }
-
-    #[test]
-    fn assessment_follows_empirical_evidence_only() {
-        use EvidenceKind::*;
-        use EvidenceRelation::*;
-        assert_eq!(
-            derive_assessment(Assessment::Plausible, &[link(Supports)], &[AgentCritique]),
-            Assessment::Plausible,
-            "agent critique cannot promote"
-        );
-        assert_eq!(
-            derive_assessment(
-                Assessment::Plausible,
-                &[link(Supports)],
-                &[ComputationalResult]
-            ),
-            Assessment::Supported
-        );
-        assert_eq!(
-            derive_assessment(
-                Assessment::Plausible,
-                &[link(Contradicts)],
-                &[ExternalExperiment]
-            ),
-            Assessment::Refuted
-        );
-        assert_eq!(
-            derive_assessment(
-                Assessment::Plausible,
-                &[link(Supports), link(Contradicts)],
-                &[RetrievedLiterature, ExternalExperiment]
-            ),
-            Assessment::Contested
-        );
-        assert_eq!(
-            derive_assessment(
-                Assessment::Inconclusive,
-                &[link(Context)],
-                &[ComputationalResult]
-            ),
-            Assessment::Inconclusive,
-            "context links do not move the assessment"
-        );
     }
 }

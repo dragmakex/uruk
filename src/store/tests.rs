@@ -123,13 +123,8 @@ pub(crate) fn test_plan(run_id: &RunId, goal_id: &GoalId) -> Plan {
     }
 }
 
-/// Insert a real review so an assessment has a basis that actually exists.
-pub(crate) async fn stored_review(
-    store: &Store,
-    run_id: &RunId,
-    item: &ResearchItem,
-    proposed: Assessment,
-) -> ReviewId {
+/// Insert a real review with a recorded basis.
+pub(crate) async fn stored_review(store: &Store, run_id: &RunId, item: &ResearchItem) -> ReviewId {
     let review = Review {
         id: ReviewId::new(),
         schema_version: SCHEMA_VERSION,
@@ -138,14 +133,12 @@ pub(crate) async fn stored_review(
         item_hash: item.content_hash.clone(),
         strategy: ReviewStrategy::Full,
         assessment_text: "reviewed".into(),
-        proposed_assessment: proposed,
         evidence: vec![],
         objections: vec![],
         unknowns: vec![],
         next_actions: vec![],
         execution_requests: vec![],
         observations: vec![],
-        explanatory_label: None,
         score: None,
         author: Author::Agent {
             role: "reflection".into(),
@@ -368,106 +361,6 @@ async fn child_preserves_parent() {
 }
 
 #[tokio::test]
-async fn agent_critique_cannot_reach_supported() {
-    let (store, run, goal) = setup().await;
-    let item = test_item(&run.id, &goal.id, "hypothesis");
-    store.insert_item(&item).await.unwrap();
-
-    let critique = Evidence {
-        id: EvidenceId::new(),
-        schema_version: SCHEMA_VERSION,
-        run_id: run.id.clone(),
-        kind: EvidenceKind::AgentCritique,
-        content: "the panel agreed it is compelling".into(),
-        method: "simulated debate".into(),
-        inputs: vec![],
-        source_ids: vec![],
-        artifact_ids: vec![],
-        limitations: None,
-        produced_by: None,
-        created_at: now(),
-    };
-    store.insert_evidence(&critique).await.unwrap();
-
-    let review_id = stored_review(&store, &run.id, &item, Assessment::Plausible).await;
-    let record = AssessmentRecord {
-        item_id: item.id.clone(),
-        assessment: Assessment::Supported,
-        basis_review: Some(review_id),
-        basis_decision: None,
-        evidence: vec![EvidenceLink {
-            evidence_id: critique.id.clone(),
-            item_id: item.id.clone(),
-            claim: "hypothesis claim".into(),
-            relation: EvidenceRelation::Supports,
-            justification: "the agents liked it".into(),
-            limits: None,
-        }],
-        rationale: "consensus".into(),
-        assessed_at: now(),
-    };
-
-    let err = store.record_assessment(&record).await.unwrap_err();
-    assert!(
-        err.to_string().contains("beyond agent opinion"),
-        "expected §4.3 refusal, got: {err}"
-    );
-
-    // The item's assessment is unchanged.
-    assert_eq!(
-        store.current_assessment(&item.id).await.unwrap(),
-        Assessment::Untested
-    );
-}
-
-#[tokio::test]
-async fn computational_evidence_reaches_supported() {
-    let (store, run, goal) = setup().await;
-    let item = test_item(&run.id, &goal.id, "hypothesis");
-    store.insert_item(&item).await.unwrap();
-
-    let result = Evidence {
-        id: EvidenceId::new(),
-        schema_version: SCHEMA_VERSION,
-        run_id: run.id.clone(),
-        kind: EvidenceKind::ComputationalResult,
-        content: "measured effect 0.42 (95% CI 0.31-0.53)".into(),
-        method: "bootstrap over supplied dataset".into(),
-        inputs: vec!["data.csv@sha256:abc".into()],
-        source_ids: vec![],
-        artifact_ids: vec![],
-        limitations: Some("single dataset".into()),
-        produced_by: None,
-        created_at: now(),
-    };
-    store.insert_evidence(&result).await.unwrap();
-
-    let basis = stored_review(&store, &run.id, &item, Assessment::Supported).await;
-    let record = AssessmentRecord {
-        item_id: item.id.clone(),
-        assessment: Assessment::Supported,
-        basis_review: Some(basis),
-        basis_decision: None,
-        evidence: vec![EvidenceLink {
-            evidence_id: result.id.clone(),
-            item_id: item.id.clone(),
-            claim: "hypothesis claim".into(),
-            relation: EvidenceRelation::Supports,
-            justification: "effect is in the predicted direction".into(),
-            limits: Some("one dataset only".into()),
-        }],
-        rationale: "computational check passed".into(),
-        assessed_at: now(),
-    };
-    store.record_assessment(&record).await.unwrap();
-
-    assert_eq!(
-        store.current_assessment(&item.id).await.unwrap(),
-        Assessment::Supported
-    );
-}
-
-#[tokio::test]
 async fn new_contradicting_evidence_marks_rating_stale() {
     let (store, run, goal) = setup().await;
     let plan = test_plan(&run.id, &goal.id);
@@ -684,14 +577,12 @@ async fn review_against_stale_content_is_refused() {
         item_hash: ContentHash::of_str("some other content"),
         strategy: ReviewStrategy::Initial,
         assessment_text: "looks fine".into(),
-        proposed_assessment: Assessment::Plausible,
         evidence: vec![],
         objections: vec![],
         unknowns: vec![],
         next_actions: vec![],
         execution_requests: vec![],
         observations: vec![],
-        explanatory_label: None,
         score: None,
         author: Author::Agent {
             role: "reflection".into(),
@@ -1019,29 +910,6 @@ async fn state_survives_reopen() {
 }
 
 #[tokio::test]
-async fn assessment_citing_a_nonexistent_review_is_refused() {
-    let (store, run, goal) = setup().await;
-    let item = test_item(&run.id, &goal.id, "hypothesis");
-    store.insert_item(&item).await.unwrap();
-
-    let record = AssessmentRecord {
-        item_id: item.id.clone(),
-        assessment: Assessment::Plausible,
-        basis_review: Some(ReviewId::new()), // never stored
-        basis_decision: None,
-        evidence: vec![],
-        rationale: "trust me".into(),
-        assessed_at: now(),
-    };
-    let err = store.record_assessment(&record).await.unwrap_err();
-    assert!(err.to_string().contains("does not exist"), "got: {err}");
-    assert_eq!(
-        store.current_assessment(&item.id).await.unwrap(),
-        Assessment::Untested
-    );
-}
-
-#[tokio::test]
 async fn revision_counters_start_at_zero() {
     let (store, run, _goal) = setup().await;
     // `MAX(revision)` over an empty table is NULL; the counter must start at
@@ -1133,21 +1001,20 @@ async fn commit_task_is_atomic_and_idempotent() {
     let plan = test_plan(&run.id, &goal.id);
     store.insert_plan(&plan).await.unwrap();
 
-    // A batch whose assessment fails the §4.3 gate commits nothing.
+    // A batch with records unknown to the store commits nothing.
     let bad_task = test_task(&run.id, &goal.id, &plan.id, Role::Reflection);
     store.enqueue_task(&bad_task, None).await.unwrap();
     store.claim_task(&bad_task.id).await.unwrap();
     let item = test_item(&run.id, &goal.id, "gated");
     let mut batch = RecordBatch::default();
     batch.items.push(item.clone());
-    batch.assessments.push(AssessmentRecord {
+    batch.links.push(EvidenceLink {
+        evidence_id: EvidenceId::new(),
         item_id: item.id.clone(),
-        assessment: Assessment::Supported,
-        basis_review: None,
-        basis_decision: None,
-        evidence: vec![],
-        rationale: "no basis".into(),
-        assessed_at: now(),
+        claim: "hypothesis claim".into(),
+        relation: EvidenceRelation::Supports,
+        justification: "cites nothing".into(),
+        limits: None,
     });
     assert!(
         store

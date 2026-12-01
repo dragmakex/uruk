@@ -113,11 +113,6 @@ async fn critique_only_task_needs_no_generation() {
         reviewed.review.evidence.is_empty(),
         "a reviewer concern is not observed evidence"
     );
-    assert_ne!(
-        reviewed.review.proposed_assessment,
-        Assessment::Refuted,
-        "a review alone cannot refute"
-    );
 }
 
 /// Prompt contracts: all eight published examples map to source figures,
@@ -178,141 +173,6 @@ async fn prompt_contracts_hold() {
             .count();
         assert_eq!(hits, 1, "anchor {a:?} must identify exactly one template");
     }
-}
-
-/// Observation review: non-discriminating observations return neutral; a
-/// missing-piece label alone cannot become Supported; proposed disproof
-/// requires claim-relevant evidence.
-#[tokio::test]
-async fn observation_review_labels_are_bounded() {
-    let f = fixture(Mode::Campaign, MockProvider::new()).await;
-    let item = seed_item(&f, "candidate").await;
-    let source = seed_source(&f, "article", "Cells were present.").await;
-
-    // Every observation would occur regardless of the hypothesis.
-    let non_discriminating = serde_json::json!({
-        "observations": [{
-            "source_id": source.id.as_str(),
-            "locator": {"kind": "page", "at": "3"},
-            "observation": "cells were present in the sample",
-            "cause_established": true,
-            "consistent_with_hypothesis": true,
-            "expected_regardless": true,
-            "alternative_explanations": ["this is true of any sample"],
-            "label": "missing_piece"
-        }],
-        "summary": "the hypothesis is consistent",
-        "disproof": "none",
-        "label": "missing_piece",
-        "rationale": "consistent",
-        "uncertainty": ""
-    })
-    .to_string();
-    let f = Fixture {
-        provider: std::sync::Arc::new(MockProvider::new().default_reply(non_discriminating)),
-        ..f
-    };
-    let ctx = context(&f, CancellationToken::new());
-
-    let reviewed = reflection::review_observations(&ctx, &item, &source, None)
-        .await
-        .unwrap();
-
-    assert_eq!(
-        reviewed.review.explanatory_label,
-        Some(ExplanatoryLabel::Neutral),
-        "observations expected regardless of the hypothesis are neutral"
-    );
-    assert_eq!(
-        reviewed.review.proposed_assessment,
-        Assessment::Untested,
-        "a non-discriminating observation establishes nothing"
-    );
-
-    // A genuine missing_piece tops out at Plausible, never Supported.
-    let genuine: ObservationReviewOutput = serde_json::from_value(serde_json::json!({
-        "observations": [{
-            "source_id": "src_x",
-            "locator": {"kind": "figure", "at": "2"},
-            "observation": "an unexplained secondary peak",
-            "cause_established": false,
-            "consistent_with_hypothesis": true,
-            "expected_regardless": false,
-            "alternative_explanations": [],
-            "label": "missing_piece"
-        }],
-        "summary": "novel explanation for the peak",
-        "disproof": "none",
-        "label": "missing_piece",
-        "rationale": "r",
-        "uncertainty": ""
-    }))
-    .unwrap();
-    assert_eq!(genuine.proposed_assessment(), Assessment::Plausible);
-
-    // A proposed disproof is Contested pending claim-relevant evidence.
-    let disproof: ObservationReviewOutput = serde_json::from_value(serde_json::json!({
-        "observations": [{
-            "source_id": "src_x",
-            "locator": {"kind": "table", "at": "1"},
-            "observation": "the predicted shift is absent",
-            "cause_established": false,
-            "consistent_with_hypothesis": false,
-            "expected_regardless": false,
-            "alternative_explanations": [],
-            "label": "disproved"
-        }],
-        "summary": "",
-        "disproof": "the predicted shift is absent",
-        "label": "disproved",
-        "rationale": "r",
-        "uncertainty": ""
-    }))
-    .unwrap();
-    assert_eq!(
-        disproof.proposed_assessment(),
-        Assessment::Contested,
-        "a proposed disproof is not Refuted until evidence is checked"
-    );
-
-    // And the store refuses Refuted without empirical contradicting evidence.
-    let critique = Evidence {
-        id: EvidenceId::new(),
-        schema_version: SCHEMA_VERSION,
-        run_id: f.run_id.clone(),
-        kind: EvidenceKind::AgentCritique,
-        content: "the reviewer believes it is disproved".into(),
-        method: "observation review".into(),
-        inputs: vec![],
-        source_ids: vec![],
-        artifact_ids: vec![],
-        limitations: None,
-        produced_by: None,
-        created_at: OffsetDateTime::now_utc(),
-    };
-    f.store.insert_evidence(&critique).await.unwrap();
-
-    let attempt = AssessmentRecord {
-        item_id: item.id.clone(),
-        assessment: Assessment::Refuted,
-        basis_review: Some(reviewed.review.id.clone()),
-        basis_decision: None,
-        evidence: vec![EvidenceLink {
-            evidence_id: critique.id,
-            item_id: item.id.clone(),
-            claim: "candidate claim".into(),
-            relation: EvidenceRelation::Contradicts,
-            justification: "the reviewer said so".into(),
-            limits: None,
-        }],
-        rationale: "review concluded disproved".into(),
-        assessed_at: OffsetDateTime::now_utc(),
-    };
-    f.store.insert_review(&reviewed.review).await.unwrap();
-    assert!(
-        f.store.record_assessment(&attempt).await.is_err(),
-        "an agent critique cannot refute a claim (SPEC §4.3)"
-    );
 }
 
 /// Discovery campaign: seed ideas, review and compare them, create a child
@@ -398,11 +258,6 @@ async fn discovery_campaign_preserves_parents() {
     assert_eq!(
         child_rating.rating, INITIAL_ELO,
         "a child must not inherit its parent's rating"
-    );
-    assert_eq!(
-        f.store.current_assessment(&evolved.child.id).await.unwrap(),
-        Assessment::Untested,
-        "a child must not inherit its parent's support"
     );
 }
 
@@ -494,72 +349,6 @@ async fn evidence_integrity_holds() {
         text.contains("STALE"),
         "a stale ranking must be visibly marked"
     );
-
-    // Several agents repeating the same source is not corroboration: three
-    // agent critiques still cannot reach Supported.
-    let mut critique_ids = Vec::new();
-    for i in 0..3 {
-        let e = Evidence {
-            id: EvidenceId::new(),
-            schema_version: SCHEMA_VERSION,
-            run_id: f.run_id.clone(),
-            kind: EvidenceKind::AgentCritique,
-            content: format!("agent {i} agrees with the same source"),
-            method: "review".into(),
-            inputs: vec!["src_same".into()],
-            source_ids: vec![],
-            artifact_ids: vec![],
-            limitations: None,
-            produced_by: None,
-            created_at: OffsetDateTime::now_utc(),
-        };
-        f.store.insert_evidence(&e).await.unwrap();
-        critique_ids.push(e.id);
-    }
-    let review = seed_review(&f, &b).await;
-    let consensus = AssessmentRecord {
-        item_id: b.id.clone(),
-        assessment: Assessment::Supported,
-        basis_review: Some(review.id.clone()),
-        basis_decision: None,
-        evidence: critique_ids
-            .into_iter()
-            .map(|id| EvidenceLink {
-                evidence_id: id,
-                item_id: b.id.clone(),
-                claim: "beta claim".into(),
-                relation: EvidenceRelation::Supports,
-                justification: "agent agreement".into(),
-                limits: None,
-            })
-            .collect(),
-        rationale: "unanimous agent agreement".into(),
-        assessed_at: OffsetDateTime::now_utc(),
-    };
-    assert!(
-        f.store.record_assessment(&consensus).await.is_err(),
-        "agent consensus is not independent corroboration (SPEC §4.3, §12)"
-    );
-
-    // Empirical evidence for alpha's claim cannot be borrowed to support beta.
-    let borrowed = AssessmentRecord {
-        item_id: b.id.clone(),
-        assessment: Assessment::Supported,
-        basis_review: Some(review.id),
-        basis_decision: None,
-        evidence: vec![EvidenceLink {
-            evidence_id: contradiction.id,
-            item_id: a.id.clone(),
-            claim: "alpha claim".into(),
-            relation: EvidenceRelation::Supports,
-            justification: "borrowed".into(),
-            limits: None,
-        }],
-        rationale: "evidence for another item".into(),
-        assessed_at: OffsetDateTime::now_utc(),
-    };
-    let err = f.store.record_assessment(&borrowed).await.unwrap_err();
-    assert!(err.to_string().contains("different item"), "{err}");
 }
 
 /// Tournament integrity: one update per match, draws behave, insufficient
@@ -796,11 +585,6 @@ async fn domain_independence_and_missing_tools() {
         }
         other => panic!("a denied tool must not execute: {other:?}"),
     }
-    assert_eq!(
-        comp.store.current_assessment(&item.id).await.unwrap(),
-        Assessment::Untested,
-        "an unavailable tool says nothing about whether the claim is true"
-    );
 }
 
 /// Computational task: execute a permitted analysis, record hashes and real
@@ -891,32 +675,18 @@ async fn computational_task_records_reproducibility() {
         f.store.insert_artifact(a).await.unwrap();
     }
     f.store.insert_evidence(&evidence).await.unwrap();
-
-    // It can support the claim, because it is claim-relevant empirical evidence.
-    let review = seed_review(&f, &item).await;
+    // The result supports the claim through its recorded link.
     f.store
-        .record_assessment(&AssessmentRecord {
+        .link_evidence(&EvidenceLink {
+            evidence_id: evidence.id.clone(),
             item_id: item.id.clone(),
-            assessment: Assessment::Supported,
-            basis_review: Some(review.id),
-            basis_decision: None,
-            evidence: vec![EvidenceLink {
-                evidence_id: evidence.id.clone(),
-                item_id: item.id.clone(),
-                claim: "mean is above zero".into(),
-                relation: EvidenceRelation::Supports,
-                justification: "computed mean is 2".into(),
-                limits: Some("one small dataset".into()),
-            }],
-            rationale: "execution confirms".into(),
-            assessed_at: OffsetDateTime::now_utc(),
+            claim: "mean is above zero".into(),
+            relation: EvidenceRelation::Supports,
+            justification: "computed mean is 2".into(),
+            limits: Some("one small dataset".into()),
         })
         .await
         .unwrap();
-    assert_eq!(
-        f.store.current_assessment(&item.id).await.unwrap(),
-        Assessment::Supported
-    );
 
     // A failing execution produces no evidence at all.
     let failing = ExecRequest {
@@ -1176,12 +946,6 @@ async fn allowed_execution_runs_without_approval_and_supports_the_claim() {
             .any(|t| t.strategy == "recurrent" && t.state == TaskState::Completed),
         "a recurrent review must consume the execution result"
     );
-    assert_eq!(
-        f.store.current_assessment(&item.id).await.unwrap(),
-        Assessment::Supported,
-        "claim-relevant empirical evidence, interpreted by a review, reaches Supported"
-    );
-
     let usage = f.store.budget_usage(&f.run_id).await.unwrap();
     assert_eq!(
         usage.tool_executions, 2,
@@ -1195,8 +959,5 @@ async fn allowed_execution_runs_without_approval_and_supports_the_claim() {
     assert!(text.contains("**Reproduction:**"), "{text}");
     assert!(text.contains("### Verification verdicts"), "{text}");
     assert!(text.contains("**reproduced**"), "{text}");
-    assert!(
-        text.contains("Evidence supports this idea within its stated limits"),
-        "{text}"
-    );
+    assert!(text.contains("**Supports this idea**"), "{text}");
 }

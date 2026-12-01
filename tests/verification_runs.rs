@@ -2,7 +2,6 @@
 mod common;
 
 use common::*;
-use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 use uruk::provider::MockProvider;
 use uruk::records::*;
@@ -70,23 +69,14 @@ async fn original_adjusted(
     let experiment = outcome.batch.experiments[0].clone();
     f.store.insert_experiment(&experiment).await.unwrap();
     if supported {
-        let review = seed_review(&f, &item).await;
         f.store
-            .record_assessment(&AssessmentRecord {
+            .link_evidence(&EvidenceLink {
+                evidence_id: experiment.evidence_ids[0].clone(),
                 item_id: item.id.clone(),
-                assessment: Assessment::Supported,
-                basis_review: Some(review.id),
-                basis_decision: None,
-                evidence: vec![EvidenceLink {
-                    evidence_id: experiment.evidence_ids[0].clone(),
-                    item_id: item.id.clone(),
-                    claim: "computed claim".into(),
-                    relation: EvidenceRelation::Supports,
-                    justification: "the measured output supports this scoped claim".into(),
-                    limits: None,
-                }],
-                rationale: "measured".into(),
-                assessed_at: OffsetDateTime::now_utc(),
+                claim: "computed claim".into(),
+                relation: EvidenceRelation::Supports,
+                justification: "the measured output supports this scoped claim".into(),
+                limits: None,
             })
             .await
             .unwrap();
@@ -108,15 +98,11 @@ async fn reruns_supported_experiment_with_exact_recipe_and_new_artifacts() {
     if !containment_available() {
         return;
     }
-    let (f, item, original) = original("printf 'result=42\\n'", true).await;
+    let (f, _item, original) = original("printf 'result=42\\n'", true).await;
     let outcome = verify(&f, &original.id).await;
     assert_eq!(outcome.state, TaskState::Completed, "{:?}", outcome.error);
     assert_eq!(outcome.cost.model_calls, 0);
     assert_eq!(outcome.cost.tool_executions, 1);
-    assert!(
-        outcome.batch.assessments.is_empty(),
-        "a reproduction is not a claim assessment"
-    );
     assert!(
         outcome
             .batch
@@ -136,10 +122,6 @@ async fn reruns_supported_experiment_with_exact_recipe_and_new_artifacts() {
     assert_ne!(
         rerun.execution.as_ref().unwrap().stdout_artifact,
         original.execution.as_ref().unwrap().stdout_artifact
-    );
-    assert_eq!(
-        f.store.current_assessment(&item.id).await.unwrap(),
-        Assessment::Supported
     );
 }
 
@@ -259,7 +241,7 @@ async fn failed_replay_is_inconclusive_and_cannot_create_supporting_evidence() {
     if !containment_available() {
         return;
     }
-    let (f, item, original) = original_adjusted("", true, |f, request| {
+    let (f, _item, original) = original_adjusted("", true, |f, request| {
         let sentinel = f.dir.path().join("sentinel");
         std::fs::write(&sentinel, "present").unwrap();
         request.args = vec![
@@ -280,11 +262,6 @@ async fn failed_replay_is_inconclusive_and_cannot_create_supporting_evidence() {
         ReproductionVerdict::Inconclusive
     );
     assert!(outcome.batch.evidence.is_empty());
-    assert!(outcome.batch.assessments.is_empty());
-    assert_eq!(
-        f.store.current_assessment(&item.id).await.unwrap(),
-        Assessment::Supported
-    );
 }
 
 #[tokio::test]

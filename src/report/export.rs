@@ -53,7 +53,6 @@ struct Manifest {
     search_connectors: Vec<String>,
     budget: Budget,
     /// Provider adapters and models that served this run's tasks.
-    providers: Vec<String>,
     models: Vec<String>,
     usage: UsageManifest,
     counts: Counts,
@@ -144,8 +143,6 @@ enum ResearchLine {
     Item {
         #[serde(flatten)]
         item: Box<ResearchItem>,
-        assessment: String,
-        assessment_record: Option<AssessmentRecord>,
         disposition: String,
         rating: Option<f64>,
         matches_played: u32,
@@ -212,12 +209,6 @@ pub async fn export_run(store: &Store, run_id: &RunId) -> Result<Export> {
             None => None,
         };
         lines.push(ResearchLine::Item {
-            assessment_record: store.current_assessment_record(&item.id).await?,
-            assessment: store
-                .current_assessment(&item.id)
-                .await?
-                .as_str()
-                .to_string(),
             disposition: store.get_disposition(&item.id).await?.as_str().to_string(),
             rating: rating.as_ref().map(|r| r.rating),
             matches_played: rating.as_ref().map(|r| r.matches_played).unwrap_or(0),
@@ -309,12 +300,6 @@ pub async fn export_run(store: &Store, run_id: &RunId) -> Result<Export> {
             .map(str::to_string)
     });
 
-    let providers: Vec<String> = tasks
-        .iter()
-        .filter_map(|t| t.provider.clone())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
     let models: Vec<String> = tasks
         .iter()
         .filter_map(|t| t.model.clone())
@@ -368,7 +353,6 @@ pub async fn export_run(store: &Store, run_id: &RunId) -> Result<Export> {
         permissions: goal.permissions.clone(),
         search_connectors: enabled_connectors(&goal.permissions),
         budget: goal.budget.clone(),
-        providers,
         models,
         usage: UsageManifest {
             model_calls: usage.model_calls,
@@ -703,15 +687,16 @@ async fn build_report(
         manifest.counts.tasks_uncertain
     ));
     s.push_str(&format!(
-        "- **Model provider:** {}\n",
-        if manifest.providers.is_empty() {
+        "- **Models used:** {}\n",
+        if manifest.models.is_empty() {
             "none (no task ran)".to_string()
         } else {
-            format!(
-                "{} (models: {})",
-                manifest.providers.join(", "),
-                manifest.models.join(", ")
-            )
+            manifest
+                .models
+                .iter()
+                .map(|m| normalize_model_identity(m))
+                .collect::<Vec<_>>()
+                .join(", ")
         }
     ));
 
@@ -885,7 +870,7 @@ async fn build_report(
         "- Elo reflects relative prioritisation under one rubric revision. It is not a \
          probability, a confidence level, or evidence of discovery.\n",
     );
-    if manifest.providers.iter().any(|p| p.starts_with("mock")) {
+    if manifest.models.iter().any(|m| m.starts_with("mock")) {
         s.push_str(
             "- No model provider was configured: replies came from an offline stand-in, so \
              no source content was analysed by a model.\n",
@@ -982,6 +967,44 @@ async fn build_report(
     ));
 
     Ok((s, top_finding_ids))
+}
+
+/// Hide known routing hosts from provider-qualified model identifiers,
+/// mirroring the web console's model display: `host/organization/model`
+/// becomes the stable `organization/model` name.
+fn normalize_model_identity(model: &str) -> String {
+    const MODEL_ROUTING_HOSTS: [&str; 19] = [
+        "azure",
+        "bedrock",
+        "cerebras",
+        "chutes",
+        "fireworks",
+        "fireworks-ai",
+        "groq",
+        "hyperbolic",
+        "nebius",
+        "nvidia",
+        "novita",
+        "ollama",
+        "openrouter",
+        "rcp-aiaas",
+        "replicate",
+        "sambanova",
+        "together",
+        "together-ai",
+        "vertex",
+    ];
+    if let Some(qualified) = model.find(':') {
+        let tail = &model[qualified + 1..];
+        if tail.contains('/') {
+            return tail.to_string();
+        }
+    }
+    let parts: Vec<&str> = model.split('/').collect();
+    if parts.len() >= 3 && MODEL_ROUTING_HOSTS.contains(&parts[0].to_ascii_lowercase().as_str()) {
+        return parts[1..].join("/");
+    }
+    model.to_string()
 }
 
 /// Connector names enabled by the permissions (network plus allowlist).

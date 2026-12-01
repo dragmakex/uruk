@@ -208,11 +208,11 @@ async fn campaign_runs_the_discovery_loop() {
         summary.stop_condition.clone().unwrap()
     );
     assert!(
-        manifest["providers"]
+        manifest["models"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|p| p == "mock")
+            .any(|p| p.as_str().unwrap_or("").starts_with("mock"))
     );
 }
 

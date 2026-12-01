@@ -1,6 +1,6 @@
 //! Reviews and the Reflection strategies (SPEC §5, §15.4).
 
-use super::evidence::{Assessment, EvidenceLink};
+use super::evidence::EvidenceLink;
 use super::ids::*;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -58,67 +58,6 @@ impl ReviewStrategy {
     }
 }
 
-/// The explanatory label from the published observation prompt (2025 Fig. A.3).
-///
-/// SPEC §5: these are **not** replacements for §4.3 assessments.
-/// `MissingPiece` means a plausible explanatory contribution, not `Supported`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ExplanatoryLabel {
-    /// Hypothesis is consistent, but the causes are already known.
-    AlreadyExplained,
-    /// It *could* explain, but better explanations exist.
-    OtherExplanationsMoreLikely,
-    /// Offers a novel, plausible explanation.
-    MissingPiece,
-    /// Neither explains nor is contradicted.
-    Neutral,
-    /// Observations contradict the hypothesis. A *proposed* contradiction.
-    Disproved,
-}
-
-impl ExplanatoryLabel {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::AlreadyExplained => "already_explained",
-            Self::OtherExplanationsMoreLikely => "other_explanations_more_likely",
-            Self::MissingPiece => "missing_piece",
-            Self::Neutral => "neutral",
-            Self::Disproved => "disproved",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Self> {
-        // Accept the prompt's prose spellings as well as the snake_case form.
-        let norm = s.trim().to_ascii_lowercase().replace([' ', '-'], "_");
-        Some(match norm.as_str() {
-            "already_explained" => Self::AlreadyExplained,
-            "other_explanations_more_likely" => Self::OtherExplanationsMoreLikely,
-            "missing_piece" => Self::MissingPiece,
-            "neutral" => Self::Neutral,
-            "disproved" => Self::Disproved,
-            _ => return None,
-        })
-    }
-
-    /// The assessment this label may justify on its own.
-    ///
-    /// SPEC §5 is explicit: a `missing_piece` label alone cannot become
-    /// `Supported`, and a `disproved` label is a proposed contradiction that
-    /// requires evidence and applicability checks before `Refuted` is recorded.
-    /// So every label maps to at most `Plausible`, and `Disproved` maps to
-    /// `Contested` pending that check — never straight to `Refuted`.
-    pub fn implied_assessment(self) -> Assessment {
-        match self {
-            Self::MissingPiece => Assessment::Plausible,
-            Self::AlreadyExplained | Self::OtherExplanationsMoreLikely | Self::Neutral => {
-                Assessment::Untested
-            }
-            Self::Disproved => Assessment::Contested,
-        }
-    }
-}
-
 /// One observation extracted from an article, with its location (SPEC §15.4).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ObservationNote {
@@ -133,7 +72,6 @@ pub struct ObservationNote {
     /// Would we see it anyway, hypothesis or not? If so, it is neutral.
     pub expected_regardless: bool,
     pub alternative_explanations: Vec<String>,
-    pub label: ExplanatoryLabel,
 }
 
 /// A defect found by deep verification, classified by severity (SPEC §5).
@@ -162,7 +100,6 @@ pub struct Review {
     /// Narrative assessment.
     pub assessment_text: String,
     /// Proposed epistemic assessment. Validated before it is recorded.
-    pub proposed_assessment: Assessment,
     /// Evidence the reviewer considered, with per-claim relations.
     pub evidence: Vec<EvidenceLink>,
     pub objections: Vec<Objection>,
@@ -176,8 +113,6 @@ pub struct Review {
     pub execution_requests: Vec<serde_json::Value>,
     /// Observation-strategy output (SPEC §15.4). Empty set is allowed.
     pub observations: Vec<ObservationNote>,
-    /// The Fig. A.3 explanatory label, recorded separately from assessment.
-    pub explanatory_label: Option<ExplanatoryLabel>,
     /// Numeric score, when the strategy produces one.
     ///
     /// SPEC §7 step 2: withheld from pairwise judges because scores are not
@@ -217,34 +152,4 @@ pub struct JudgeReviewView {
     pub objections: Vec<String>,
     pub unknowns: Vec<String>,
     pub evidence_count: usize,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn missing_piece_cannot_imply_supported() {
-        assert_eq!(
-            ExplanatoryLabel::MissingPiece.implied_assessment(),
-            Assessment::Plausible
-        );
-    }
-
-    #[test]
-    fn disproved_is_contested_not_refuted() {
-        assert_eq!(
-            ExplanatoryLabel::Disproved.implied_assessment(),
-            Assessment::Contested
-        );
-    }
-
-    #[test]
-    fn label_parses_prompt_prose_spelling() {
-        assert_eq!(
-            ExplanatoryLabel::parse("other explanations more likely"),
-            Some(ExplanatoryLabel::OtherExplanationsMoreLikely)
-        );
-        assert_eq!(ExplanatoryLabel::parse("nonsense"), None);
-    }
 }
