@@ -61,15 +61,21 @@ pub struct RunMeta {
     /// when nothing is active, and for a run that is not on the queue.
     /// Read with `queue_position` in one store transaction.
     pub queue_provider_waiting: bool,
+    /// When this run holds a queue place: how long the runs ahead of it
+    /// typically take, derived from the most recently completed runs'
+    /// recorded research time (position × median, whole seconds). `null`
+    /// when there is no basis yet — no completed run to learn from — or
+    /// when the run is not on the queue. A derived hint, clearly labeled
+    /// as such by the frontend, never a promise.
+    pub eta_seconds: Option<u64>,
 }
 
 /// A run's open wait for a transiently unavailable model provider.
 #[derive(Debug, Serialize)]
 pub struct ProviderWaitView {
-    /// When the upstream was last seen unavailable (RFC 3339).
+    /// When the wait opened (RFC 3339). The failure detail behind it is
+    /// an internal diagnostic and is deliberately not exposed here.
     pub since: String,
-    /// The transient failure last observed, as the adapter reported it.
-    pub note: Option<String>,
 }
 
 /// The goal as specified, with the budget facts the header shows.
@@ -676,9 +682,15 @@ pub async fn run_snapshot(store: &Store, run_id: &RunId) -> Result<RunSnapshot> 
             paused_secs: timing.paused_secs,
             provider_wait: timing.paused_since.map(|since| ProviderWaitView {
                 since: rfc3339(since),
-                note: timing.pause_note.clone(),
             }),
             queue_provider_waiting: queue.active_provider_waiting,
+            eta_seconds: match queue
+                .status
+                .filter(|q| matches!(q.state, QueueState::Preparing | QueueState::Queued))
+            {
+                Some(q) => queue_eta_seconds(&store, q.ahead.saturating_add(1)).await,
+                None => None,
+            },
         },
         goal: GoalView {
             question: goal.question,
@@ -731,6 +743,20 @@ pub async fn run_snapshot(store: &Store, run_id: &RunId) -> Result<RunSnapshot> 
 /// Whether a serialized snapshot describes a finished run.
 pub fn is_terminal(snapshot: &RunSnapshot) -> bool {
     RunState::parse(&snapshot.run.state).is_some_and(RunState::is_terminal)
+}
+
+/// A queue place's expected start delay, in whole seconds: the 1-based
+/// position times the median recorded research time of the most recent
+/// completed runs. `None` when no completed run provides a basis — the
+/// frontend then says so instead of inventing a number.
+async fn queue_eta_seconds(store: &Store, position: u32) -> Option<u64> {
+    let mut durations = store.recent_research_durations(8).await.ok()?;
+    if durations.is_empty() {
+        return None;
+    }
+    durations.sort_unstable();
+    let median = durations[durations.len() / 2].max(0) as u64;
+    Some(median.saturating_mul(u64::from(position)))
 }
 
 #[cfg(test)]

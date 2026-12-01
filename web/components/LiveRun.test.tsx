@@ -153,7 +153,6 @@ describe("LiveRun", () => {
     expect(brief).toHaveTextContent("Scientist → supervisor");
     expect(brief).toHaveTextContent("No animal work");
     expect(brief).toHaveTextContent("Testability");
-    expect(brief).toHaveTextContent(/fixed for this run/i);
     const tools = screen.getByRole("region", { name: "Tools and retrieval" });
     expect(tools).toHaveTextContent("Permitted");
     expect(tools).toHaveTextContent("Not permitted");
@@ -453,7 +452,7 @@ describe("LiveRun queue and provider-wait states", () => {
     render(<LiveRun runId="run_0412aa" initial={queued(3)} />);
     const banner = screen.getByRole("status", { name: /queued/i });
     expect(screen.getByRole("heading", { name: "Queued" })).toBeInTheDocument();
-    expect(banner).toHaveTextContent(/position 3/);
+    expect(banner).toHaveTextContent(/Position 3/);
     expect(banner).toHaveTextContent(/2 runs ahead/);
     expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
     expect(screen.queryByText(/failed/i)).not.toBeInTheDocument();
@@ -465,23 +464,19 @@ describe("LiveRun queue and provider-wait states", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows the provider wait on a running head and keeps Stop", async () => {
+  it("shows a paused run as queued without any failure detail, and keeps Stop", async () => {
     render(<LiveRun runId="run_0412aa" initial={initial} />);
     const source = FakeEventSource.instances[0]!;
     const waiting = snapshotFixture() as { run: Record<string, unknown> };
-    waiting.run.provider_wait = {
-      since: "2026-10-04T14:03:00Z",
-      note: "HTTP 503: overloaded",
-    };
+    waiting.run.provider_wait = { since: "2026-10-04T14:03:00Z" };
     await act(async () => {
       source.emit("snapshot", JSON.stringify(waiting));
     });
-    const banner = screen.getByRole("status", { name: /provider/i });
-    expect(
-      screen.getByRole("heading", { name: "Waiting" }),
-    ).toBeInTheDocument();
-    expect(banner).toHaveTextContent("HTTP 503: overloaded");
+    const banner = screen.getByRole("status", { name: /paused/i });
+    expect(screen.getByRole("heading", { name: "Queued" })).toBeInTheDocument();
+    expect(banner).toHaveTextContent(/keeps its place/i);
     expect(banner).toHaveTextContent(/resumes automatically/i);
+    expect(banner).not.toHaveTextContent(/HTTP|50\d|429|provider/i);
     expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
     expect(screen.queryByText(/failed/i)).not.toBeInTheDocument();
     expect(source.closed).toBe(false);
@@ -500,25 +495,20 @@ describe("LiveRun queue and provider-wait states", () => {
     expect(screen.getByLabelText("elapsed time")).toHaveTextContent("02:32");
   });
 
-  it("drops the wait banner once the provider serves again", async () => {
+  it("drops the paused banner once the engine serves again", async () => {
     render(<LiveRun runId="run_0412aa" initial={initial} />);
     const source = FakeEventSource.instances[0]!;
     const waiting = snapshotFixture() as { run: Record<string, unknown> };
-    waiting.run.provider_wait = {
-      since: "2026-10-04T14:03:00Z",
-      note: null,
-    };
+    waiting.run.provider_wait = { since: "2026-10-04T14:03:00Z" };
     await act(async () => {
       source.emit("snapshot", JSON.stringify(waiting));
     });
-    expect(
-      screen.getByRole("status", { name: /provider/i }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: /paused/i })).toBeInTheDocument();
     await act(async () => {
       source.emit("snapshot", JSON.stringify(snapshotFixture()));
     });
     expect(
-      screen.queryByRole("status", { name: /provider/i }),
+      screen.queryByRole("status", { name: /paused/i }),
     ).not.toBeInTheDocument();
   });
 });
@@ -543,9 +533,6 @@ describe("LiveRun while on the queue", () => {
     fixture.run.queue_provider_waiting = providerWaiting;
     return fixture;
   }
-
-  const OUTAGE_HEADING = "Waiting";
-  const RECOVERY_HEADING = "Available";
 
   function expectNoVisualization() {
     expect(
@@ -592,12 +579,12 @@ describe("LiveRun while on the queue", () => {
     );
     const banner = screen.getByRole("status", { name: /queued/i });
     expect(screen.getByRole("heading", { name: "Queued" })).toBeInTheDocument();
-    expect(banner).toHaveTextContent(/position 3/);
+    expect(banner).toHaveTextContent(/Position 3/);
     expect(banner).toHaveTextContent(/2 runs ahead/);
     expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
     expectNoVisualization();
     expect(
-      screen.queryByRole("status", { name: /provider/i }),
+      screen.queryByRole("status", { name: /paused/i }),
     ).not.toBeInTheDocument();
   });
 
@@ -609,7 +596,7 @@ describe("LiveRun while on the queue", () => {
       />,
     );
     expect(screen.getByRole("status", { name: /queued/i })).toHaveTextContent(
-      /next to start/,
+      /You are next/,
     );
     expectNoVisualization();
     const source = FakeEventSource.instances[0]!;
@@ -623,61 +610,44 @@ describe("LiveRun while on the queue", () => {
     expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
   });
 
-  it("tells a queued researcher that the active run is waiting for the provider", () => {
+  it("tells a queued researcher that the engine is at capacity, without failure detail", () => {
     render(
       <LiveRun
         runId="run_0412aa"
         initial={parseRunSnapshot(onQueue(2, true))}
       />,
     );
-    const status = screen.getByRole("status", {
-      name: "Model provider status",
-    });
-    expect(
-      screen.getByRole("heading", { name: OUTAGE_HEADING }),
-    ).toBeInTheDocument();
-    expect(status).toHaveTextContent(
-      OUTAGE_HEADING +
-        "Your place in the queue is preserved and this run will start " +
-        "automatically when its turn comes; no action is required. " +
-        "Your run has not started.",
-    );
-    expect(screen.queryByText(/failed/i)).not.toBeInTheDocument();
-    expect(
-      screen.queryByText(/HTTP|503|overloaded|since/i),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("heading", { name: RECOVERY_HEADING }),
-    ).not.toBeInTheDocument();
-    // The queued banner still tells the truth about the place in line.
-    expect(screen.getByRole("status", { name: /queued/i })).toHaveTextContent(
-      /1 run ahead/,
-    );
+    const banner = screen.getByRole("status", { name: /queued/i });
+    expect(screen.getByRole("heading", { name: "Queued" })).toBeInTheDocument();
+    expect(banner).toHaveTextContent(/at capacity/i);
+    expect(banner).toHaveTextContent(/1 run ahead/);
+    expect(banner).toHaveTextContent(/starts automatically/i);
+    expect(banner).not.toHaveTextContent(/HTTP|50\d|429|provider|failed/i);
     expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
     expectNoVisualization();
   });
 
-  it("shows the provider status when a stream snapshot reports the outage", async () => {
+  it("adds the capacity note when a stream snapshot reports the outage", async () => {
     render(
       <LiveRun
         runId="run_0412aa"
         initial={parseRunSnapshot(onQueue(2, false))}
       />,
     );
-    expect(
-      screen.queryByRole("status", { name: "Model provider status" }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole("status", { name: /queued/i })).not.toHaveTextContent(
+      /at capacity/i,
+    );
     const source = FakeEventSource.instances[0]!;
     await act(async () => {
       source.emit("snapshot", JSON.stringify(onQueue(2, true)));
     });
-    expect(
-      screen.getByRole("heading", { name: OUTAGE_HEADING }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: /queued/i })).toHaveTextContent(
+      /at capacity/i,
+    );
     expectNoVisualization();
   });
 
-  it("announces the recovery politely while the run stays queued", async () => {
+  it("drops the capacity note when the engine serves again, keeping the place", async () => {
     render(
       <LiveRun
         runId="run_0412aa"
@@ -688,40 +658,26 @@ describe("LiveRun while on the queue", () => {
     await act(async () => {
       source.emit("snapshot", JSON.stringify(onQueue(2, false)));
     });
-    expect(
-      screen.queryByRole("heading", { name: OUTAGE_HEADING }),
-    ).not.toBeInTheDocument();
-    const status = screen.getByRole("status", {
-      name: "Model provider status",
-    });
-    expect(
-      screen.getByRole("heading", { name: RECOVERY_HEADING }),
-    ).toBeInTheDocument();
-    expect(status).toHaveTextContent(/queue is moving again/i);
-    expect(status).toHaveTextContent(/start automatically/i);
-    expect(screen.getByRole("status", { name: /queued/i })).toHaveTextContent(
-      /position 2/,
-    );
+    const banner = screen.getByRole("status", { name: /queued/i });
+    expect(banner).not.toHaveTextContent(/at capacity/i);
+    expect(banner).toHaveTextContent(/Position 2/);
     expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
     expectNoVisualization();
   });
 
-  it("never announces a recovery on an initial load that is not waiting", () => {
+  it("says nothing about capacity on an initial load that is not waiting", () => {
     render(
       <LiveRun
         runId="run_0412aa"
         initial={parseRunSnapshot(onQueue(2, false))}
       />,
     );
-    expect(
-      screen.queryByRole("status", { name: "Model provider status" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("heading", { name: RECOVERY_HEADING }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole("status", { name: /queued/i })).not.toHaveTextContent(
+      /at capacity/i,
+    );
   });
 
-  it("drops the recovery notice when the run leaves the queue and starts", async () => {
+  it("drops the whole queued banner when the run leaves the queue and starts", async () => {
     render(
       <LiveRun
         runId="run_0412aa"
@@ -732,15 +688,10 @@ describe("LiveRun while on the queue", () => {
     await act(async () => {
       source.emit("snapshot", JSON.stringify(onQueue(1, false)));
     });
-    expect(
-      screen.getByRole("heading", { name: RECOVERY_HEADING }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: /queued/i })).toBeInTheDocument();
     await act(async () => {
       source.emit("snapshot", JSON.stringify(snapshotFixture()));
     });
-    expect(
-      screen.queryByRole("status", { name: "Model provider status" }),
-    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("status", { name: /queued/i }),
     ).not.toBeInTheDocument();

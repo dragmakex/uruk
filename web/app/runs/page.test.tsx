@@ -65,9 +65,10 @@ describe("RunsPage queue facts", () => {
 
     const statuses = screen.getAllByLabelText("run status", { selector: "span" });
     expect(statuses[0]).toHaveTextContent("queued");
-    expect(statuses[1]).toHaveTextContent("waiting");
+    expect(statuses[1]).toHaveTextContent("queued");
     expect(screen.getByText(/position 2/)).toBeInTheDocument();
-    expect(screen.getByText(/waiting for provider/)).toBeInTheDocument();
+    expect(screen.getByText(/waiting for a slot/)).toBeInTheDocument();
     expect(screen.queryByText(/failed/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/provider/i)).not.toBeInTheDocument();
   });
 });

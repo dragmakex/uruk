@@ -117,9 +117,6 @@ export function ResearchArchitecture({
             <p className="architecture-eyebrow micro">Scientist → supervisor</p>
             <h3>Research brief</h3>
             <p className="research-question">{goal.question}</p>
-            <p className="architecture-muted">
-              Goal and criteria are fixed for this run.
-            </p>
             <BriefList
               label="Evaluation criteria"
               values={goal.rubric.attributes}
@@ -147,10 +144,6 @@ export function ResearchArchitecture({
             <a href="#run-candidates">
               All candidates <span aria-hidden="true">↓</span>
             </a>
-            <p className="architecture-muted">
-              Proposals need independent validation; Elo is not scientific
-              confidence.
-            </p>
           </section>
         </div>
 
@@ -163,10 +156,6 @@ export function ResearchArchitecture({
             onMove={onMove}
             supervisorDetails={<PlanSummary snapshot={snapshot} />}
           />
-          <p className="architecture-flow-note micro">
-            The supervisor allocates work as results arrive, not in a fixed
-            six-step sequence.
-          </p>
         </div>
 
         <section
@@ -201,9 +190,6 @@ export function ResearchArchitecture({
               <dd>{usage.tool_executions}</dd>
             </div>
           </dl>
-          <p className="architecture-muted">
-            Permissions are not a connection or availability check.
-          </p>
           <details className="architecture-details">
             <summary>Allowed tools</summary>
             {goal.permissions.allowed_tools.length > 0 ? (
@@ -236,7 +222,6 @@ export function ResearchArchitecture({
         <section className="research-memory" aria-label="Shared context memory">
           <header>
             <h3>Shared context memory</h3>
-            <p className="micro">Persisted for the supervisor and workers</p>
           </header>
           <dl className="memory-records">
             <div>

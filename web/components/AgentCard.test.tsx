@@ -171,7 +171,7 @@ describe("AgentCard", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Generation — view full reasoning" }),
-    ).toHaveAttribute("href", "/runs/run-test/tasks/task-previous/reasoning");
+    ).toHaveAttribute("href", "/runs/run-test/tasks/task-new/reasoning");
   });
 
   it("is not inspectable and omits thinking when the agent has no reasoning", () => {

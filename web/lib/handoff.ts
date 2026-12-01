@@ -9,6 +9,8 @@ export interface WorkMove {
   from: "supervisor";
   to: string;
   kind: "arrival";
+  /** The strategy of the task that just started, as dispatched. */
+  strategy: string;
 }
 
 /** New work on a previously inactive role; continuing work animates nothing. */
@@ -26,12 +28,19 @@ export function detectWorkMoves(
         panel.current !== null &&
         !before.get(panel.role),
     )
-    .map((panel) => ({ from: "supervisor", to: panel.role, kind: "arrival" }));
+    .map((panel) => ({
+      from: "supervisor" as const,
+      to: panel.role,
+      kind: "arrival" as const,
+      strategy: panel.current?.strategy ?? "",
+    }));
 }
 
 export function moveSentence(
   move: WorkMove,
   label: (role: string) => string,
 ): string {
-  return `${label(move.to)} picked up new work.`;
+  return move.strategy
+    ? `${label(move.to)} picked up new work: ${move.strategy}.`
+    : `${label(move.to)} picked up new work.`;
 }

@@ -18,6 +18,9 @@ interface Wire {
   /** The same elbow as an SVG path, for motion along the wire. */
   path: string;
   carrying: boolean;
+  /** Halfway along the elbow, where a dispatched message rides. */
+  midX: number;
+  midY: number;
 }
 
 /** A work move in flight along one wire. Retired when its dot lands. */
@@ -27,6 +30,40 @@ interface Pulse extends WorkMove {
 
 /** Both the SMIL duration and the dot's lifetime. */
 const PULSE_MS = 900;
+
+/** The point halfway along a polyline's measured length. */
+function midpointOf(points: string): { x: number; y: number } {
+  const coords = points
+    .split(" ")
+    .map((pair) => pair.split(",").map(Number))
+    .filter((c) => c.length >= 2 && c.every((n) => Number.isFinite(n)));
+  if (coords.length < 2) {
+    return { x: coords[0]?.[0] ?? 0, y: coords[0]?.[1] ?? 0 };
+  }
+  let total = 0;
+  const segments: Array<{ x1: number; y1: number; x2: number; y2: number; length: number }> = [];
+  for (let i = 1; i < coords.length; i++) {
+    const [x1 = 0, y1 = 0] = coords[i - 1]!;
+    const [x2 = 0, y2 = 0] = coords[i]!;
+    const length = Math.hypot(x2 - x1, y2 - y1);
+    segments.push({ x1, y1, x2, y2, length });
+    total += length;
+  }
+  let travelled = total / 2;
+  for (let i = 0; i < segments.length; i++) {
+    const segment = segments[i]!;
+    const last = i === segments.length - 1;
+    if (travelled <= segment.length || last) {
+      const t = segment.length === 0 ? 0 : travelled / segment.length;
+      return {
+        x: segment.x1 + (segment.x2 - segment.x1) * t,
+        y: segment.y1 + (segment.y2 - segment.y1) * t,
+      };
+    }
+    travelled -= segment.length;
+  }
+  return { x: 0, y: 0 };
+}
 
 function startPulse(motion: SVGElement | null) {
   // Inserted SMIL nodes otherwise start at the parent SVG's time zero.
@@ -147,11 +184,14 @@ export function Topology({
         `${targetX},${targetY - 16}`,
         `${targetX},${targetY}`,
       ];
+      const mid = midpointOf(points.join(" "));
       next.push({
         key: `supervisor-${role}`,
         points: points.join(" "),
         path: `M${points.join(" L")}`,
         carrying: thinking.has(role),
+        midX: mid.x,
+        midY: mid.y,
       });
     }
     setWires(next);
@@ -200,6 +240,21 @@ export function Topology({
           );
         })}
       </svg>
+      {/* The dispatched work, readable along the wire it travels. */}
+      {pulses.map((pulse) => {
+        const wire = wires.find((w) => w.key === `${pulse.from}-${pulse.to}`);
+        if (!wire) return null;
+        return (
+          <span
+            key={`message-${pulse.id}`}
+            className={`wire-message${pulse.strategy ? "" : " wire-message-empty"}`}
+            style={{ left: wire.midX, top: wire.midY }}
+            role="presentation"
+          >
+            {pulse.strategy || "task dispatched"}
+          </span>
+        );
+      })}
       <div className="topology-supervisor">
         {supervisor && (
           <AgentCard runId={runId} panel={supervisor} stats={stats} />

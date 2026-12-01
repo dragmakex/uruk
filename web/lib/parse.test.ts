@@ -626,16 +626,24 @@ describe("queue position and provider wait on the run meta", () => {
   it("keeps the provider-wait facts of a running head", () => {
     const fixture = snapshotFixture() as { run: Record<string, unknown> };
     fixture.run.paused_secs = 12;
-    fixture.run.provider_wait = {
-      since: "2026-10-04T14:03:00Z",
-      note: "HTTP 503: overloaded",
-    };
+    fixture.run.provider_wait = { since: "2026-10-04T14:03:00Z" };
     const snap = parseRunSnapshot(fixture);
     expect(snap.run.paused_secs).toBe(12);
     expect(snap.run.provider_wait).toEqual({
       since: "2026-10-04T14:03:00Z",
-      note: "HTTP 503: overloaded",
     });
+  });
+
+  it("keeps a queued run's derived ETA and rejects a missing one", () => {
+    const fixture = snapshotFixture() as { run: Record<string, unknown> };
+    fixture.run.state = "queued";
+    fixture.run.queue_position = 2;
+    fixture.run.started_at = null;
+    fixture.run.eta_seconds = 3600;
+    const snap = parseRunSnapshot(fixture);
+    expect(snap.run.eta_seconds).toBe(3600);
+    delete fixture.run.eta_seconds;
+    expect(() => parseRunSnapshot(fixture)).toThrow(/eta_seconds/);
   });
 
   it("rejects a snapshot that omits the queue position field", () => {

@@ -24,7 +24,9 @@ describe("observed worker starts", () => {
         run({ generation: "g1", reflection: null }),
         run({ generation: null, reflection: "r1" }),
       ),
-    ).toEqual([{ from: "supervisor", to: "reflection", kind: "arrival" }]);
+    ).toEqual([
+      { from: "supervisor", to: "reflection", kind: "arrival", strategy: "literature" },
+    ]);
   });
 
   it("reports concurrent starts independently, including new roles", () => {
@@ -64,9 +66,20 @@ describe("observed worker starts", () => {
   it("announces only the observed start, not a supposed transfer", () => {
     expect(
       moveSentence(
-        { from: "supervisor", to: "reflection", kind: "arrival" },
+        { from: "supervisor", to: "reflection", kind: "arrival", strategy: "" },
         (role) => (role === "reflection" ? "Reflection" : "Supervisor"),
       ),
     ).toBe("Reflection picked up new work.");
+    expect(
+      moveSentence(
+        {
+          from: "supervisor",
+          to: "reflection",
+          kind: "arrival",
+          strategy: "full review",
+        },
+        (role) => (role === "reflection" ? "Reflection" : "Supervisor"),
+      ),
+    ).toBe("Reflection picked up new work: full review.");
   });
 });

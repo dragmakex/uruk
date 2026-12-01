@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   elapsedBetween,
+  etaClockUtc,
   formatClock,
   formatDelta,
   formatElo,
   formatModelIdentity,
-  providerWaitNote,
+  pausedNote,
   queueNote,
+  queuedNote,
   rankingMethod,
   roundLabel,
   shortRunId,
@@ -124,16 +126,37 @@ describe("queue and provider-wait labels", () => {
     expect(queueNote(4)).toBe("3 runs ahead");
   });
 
-  it("describes the provider wait with its recorded reason", () => {
-    expect(
-      providerWaitNote({
-        since: "2026-10-04T14:03:00Z",
-        note: "HTTP 503: overloaded",
-      }),
-    ).toBe("waiting for the model provider since 14:03 UTC (HTTP 503: overloaded)");
-    expect(
-      providerWaitNote({ since: "2026-10-04T14:03:00Z", note: null }),
-    ).toBe("waiting for the model provider since 14:03 UTC");
+  it("formats the queue ETA as a UTC clock, only with a real basis", () => {
+    const eta = etaClockUtc(3600);
+    expect(eta).toMatch(/^\d{2}:\d{2} UTC$/);
+    expect(etaClockUtc(null)).toBeNull();
+    expect(etaClockUtc(0)).toBeNull();
+    expect(etaClockUtc(-5)).toBeNull();
+  });
+
+  it("phrases the queued note from the place and the ETA basis", () => {
+    expect(queuedNote(1, null)).toBe(
+      "You are next; it starts as soon as a slot frees.",
+    );
+    expect(queuedNote(3, null)).toBe(
+      "Position 3: 2 runs ahead. Starts when the runs ahead finish.",
+    );
+    const withEta = queuedNote(1, 3600);
+    expect(withEta).toMatch(
+      /^You are next; it typically starts around \d{2}:\d{2} UTC\.$/,
+    );
+    const withEtaBehind = queuedNote(2, 7200);
+    expect(withEtaBehind).toMatch(
+      /^Position 2: 1 run ahead; typically starts around \d{2}:\d{2} UTC\.$/,
+    );
+  });
+
+  it("phrases the paused note without any failure detail", () => {
+    const note = pausedNote();
+    expect(note).toContain("keeps its place");
+    expect(note).toContain("resumes automatically");
+    expect(note.toLowerCase()).not.toContain("provider");
+    expect(note).not.toMatch(/HTTP|50\d|429/);
   });
 });
 
