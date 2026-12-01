@@ -428,7 +428,6 @@ impl RawExecRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReviewOutput {
     pub assessment_text: String,
-    pub proposed_assessment: Assessment,
     #[serde(default)]
     pub evidence: Vec<RawEvidence>,
     #[serde(default)]
@@ -456,13 +455,6 @@ impl ReviewOutput {
     pub fn validate(&self) -> Result<()> {
         if self.assessment_text.trim().is_empty() {
             return Err(Error::validation("review has no assessment text"));
-        }
-        if self.proposed_assessment.requires_empirical_evidence() {
-            return Err(Error::validation(format!(
-                "a review may not propose `{}` directly; that requires claim-relevant \
-                 empirical evidence recorded separately (SPEC §4.3)",
-                self.proposed_assessment.as_str()
-            )));
         }
         for e in &self.evidence {
             if e.source_id.trim().is_empty() && e.evidence_id.is_none() {
@@ -492,7 +484,6 @@ pub struct RawObservation {
     pub expected_regardless: bool,
     #[serde(default)]
     pub alternative_explanations: Vec<String>,
-    pub label: ExplanatoryLabel,
 }
 
 /// Output of `reflection.observation` (2025 Fig. A.3).
@@ -504,7 +495,6 @@ pub struct ObservationReviewOutput {
     pub summary: String,
     #[serde(default)]
     pub disproof: String,
-    pub label: ExplanatoryLabel,
     #[serde(default)]
     pub rationale: String,
     #[serde(default)]
@@ -531,47 +521,7 @@ impl ObservationReviewOutput {
             }
         }
 
-        if self.observations.is_empty()
-            && matches!(
-                self.label,
-                ExplanatoryLabel::MissingPiece | ExplanatoryLabel::Disproved
-            )
-        {
-            return Err(Error::validation(format!(
-                "label `{}` asserted with no observations; an empty observation set \
-                 cannot be forced into an explanatory claim (SPEC §15.4)",
-                self.label.as_str()
-            )));
-        }
         Ok(())
-    }
-
-    /// The assessment this review may propose.
-    ///
-    /// Capped by [`ExplanatoryLabel::implied_assessment`], so a `missing_piece`
-    /// never becomes `Supported` and a `disproved` never becomes `Refuted`
-    /// without separate claim-relevant evidence.
-    pub fn proposed_assessment(&self) -> Assessment {
-        // An observation expected whether or not the hypothesis holds is
-        // neutral, whatever the model labelled it.
-        if !self.observations.is_empty()
-            && self.observations.iter().all(|o| o.expected_regardless)
-            && self.label != ExplanatoryLabel::Disproved
-        {
-            return Assessment::Untested;
-        }
-        self.label.implied_assessment()
-    }
-
-    /// The effective label after the non-discriminating-observation rule.
-    pub fn effective_label(&self) -> ExplanatoryLabel {
-        if !self.observations.is_empty()
-            && self.observations.iter().all(|o| o.expected_regardless)
-            && self.label != ExplanatoryLabel::Disproved
-        {
-            return ExplanatoryLabel::Neutral;
-        }
-        self.label
     }
 }
 
@@ -935,26 +885,6 @@ mod tests {
     }
 
     #[test]
-    fn review_cannot_propose_supported() {
-        let out = ReviewOutput {
-            assessment_text: "great".into(),
-            proposed_assessment: Assessment::Supported,
-            evidence: vec![],
-            objections: vec![],
-            unknowns: vec![],
-            next_actions: vec![],
-
-            coverage_gaps: None,
-            requires_execution: vec![],
-            execution_requests: vec![],
-            assumptions: vec![],
-            steps: vec![],
-        };
-        let err = out.validate().unwrap_err();
-        assert!(err.to_string().contains("may not propose"), "{err}");
-    }
-
-    #[test]
     fn final_debate_without_hypothesis_is_refused() {
         let turn = DebateTurn {
             status: DebateStatus::Final,
@@ -978,95 +908,26 @@ mod tests {
         assert!(out.validate().is_err());
     }
 
-    fn obs(expected_regardless: bool, label: ExplanatoryLabel) -> RawObservation {
+    fn obs() -> RawObservation {
         RawObservation {
             source_id: "src_1".into(),
             locator: serde_json::json!({"kind": "page", "at": "3"}),
             observation: "something".into(),
             cause_established: false,
             consistent_with_hypothesis: true,
-            expected_regardless,
+            expected_regardless: false,
             alternative_explanations: vec![],
-            label,
         }
     }
 
     #[test]
-    fn non_discriminating_observations_are_neutral() {
-        // The model claimed missing_piece, but every observation would occur
-        // regardless of the hypothesis (SPEC §15.4).
-        let out = ObservationReviewOutput {
-            observations: vec![obs(true, ExplanatoryLabel::MissingPiece)],
-            summary: String::new(),
-            disproof: "none".into(),
-            label: ExplanatoryLabel::MissingPiece,
-            rationale: String::new(),
-            uncertainty: String::new(),
-        };
-        out.validate().unwrap();
-        assert_eq!(out.effective_label(), ExplanatoryLabel::Neutral);
-        assert_eq!(out.proposed_assessment(), Assessment::Untested);
-    }
-
-    #[test]
-    fn missing_piece_tops_out_at_plausible() {
-        let out = ObservationReviewOutput {
-            observations: vec![obs(false, ExplanatoryLabel::MissingPiece)],
-            summary: String::new(),
-            disproof: "none".into(),
-            label: ExplanatoryLabel::MissingPiece,
-            rationale: String::new(),
-            uncertainty: String::new(),
-        };
-        assert_eq!(out.proposed_assessment(), Assessment::Plausible);
-    }
-
-    #[test]
-    fn disproved_tops_out_at_contested() {
-        let out = ObservationReviewOutput {
-            observations: vec![obs(false, ExplanatoryLabel::Disproved)],
-            summary: String::new(),
-            disproof: "contradicts figure 2".into(),
-            label: ExplanatoryLabel::Disproved,
-            rationale: String::new(),
-            uncertainty: String::new(),
-        };
-        assert_eq!(
-            out.proposed_assessment(),
-            Assessment::Contested,
-            "a proposed disproof is not Refuted until evidence is checked"
-        );
-    }
-
-    #[test]
-    fn empty_observations_cannot_assert_an_explanatory_claim() {
-        let out = ObservationReviewOutput {
-            observations: vec![],
-            summary: String::new(),
-            disproof: String::new(),
-            label: ExplanatoryLabel::MissingPiece,
-            rationale: String::new(),
-            uncertainty: String::new(),
-        };
-        assert!(out.validate().is_err());
-
-        // But an empty set with a neutral label is fine.
-        let neutral = ObservationReviewOutput {
-            label: ExplanatoryLabel::Neutral,
-            ..out
-        };
-        neutral.validate().unwrap();
-    }
-
-    #[test]
     fn observation_without_locator_is_refused() {
-        let mut o = obs(false, ExplanatoryLabel::MissingPiece);
+        let mut o = obs();
         o.locator = serde_json::Value::Null;
         let out = ObservationReviewOutput {
             observations: vec![o],
             summary: String::new(),
             disproof: String::new(),
-            label: ExplanatoryLabel::MissingPiece,
             rationale: String::new(),
             uncertainty: String::new(),
         };

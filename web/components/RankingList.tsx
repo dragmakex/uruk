@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fetchCandidates } from "@/lib/api";
 import { CandidateHistory } from "./CandidateHistory";
-import { EvidenceBadge } from "./EvidenceBadge";
 import type { ItemCard } from "@/lib/types";
 import { formatElo } from "@/lib/format";
 import { moveGlyph, orderOf, rankMovement, type RankMove } from "@/lib/ranking";
@@ -20,7 +19,7 @@ function reducedMotion(): boolean {
 
 /**
  * Ranking cards: candidates best-first as the API orders them, showing the
- * recorded rating, match count, assessment, and review facts. Unrated
+ * recorded rating, match count, and review facts. Unrated
  * candidates say so instead of showing an invented number.
  *
  * When the service reorders the board, each row that changed place slides
@@ -177,7 +176,6 @@ export function RankingRows({
                       ? `, ${item.review_count} review${item.review_count === 1 ? "" : "s"}`
                       : ", unreviewed"}
                   </p>
-                  <EvidenceBadge item={item} />
                 </div>
                 <div className="item-rating">
                   {item.rating !== null ? (

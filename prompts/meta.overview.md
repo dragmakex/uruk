@@ -32,7 +32,7 @@ Respond with a single JSON object and no other text:
       "label": "<short name for the research direction>",
       "importance": "<why it matters for the goal>",
       "illustrative_items": ["<item id>", "..."],
-      "status": "<what is established, inferred, and untested here>",
+      "status": "<one sentence on what the work has and has not established>",
       "open_questions": ["..."]
     }
   ],

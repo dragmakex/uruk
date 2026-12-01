@@ -172,8 +172,6 @@ async fn candidate_pages_are_ranked_in_sql_and_include_review_facts() {
     assert_eq!(page["items"][0]["title"], "Candidate 5");
     assert_eq!(page["items"][1]["title"], "Candidate 6");
     assert_eq!(page["items"][1]["review_count"], 1);
-    assert_eq!(page["items"][0]["assessment"], "untested");
-    assert_eq!(page["items"][0]["assessment_basis"], Value::Null);
 }
 
 #[tokio::test]

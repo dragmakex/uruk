@@ -43,7 +43,6 @@ Respond with a single JSON object and no other text:
     }
   ],
   "assessment_text": "<recombined judgement>",
-  "proposed_assessment": "untested" | "plausible" | "contested" | "inconclusive",
   "objections": [
     {"description": "...", "fatal": <bool>, "targets": "<which assumption>",
      "suggested_check": "..."}

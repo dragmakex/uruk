@@ -1,7 +1,7 @@
 //! Bounded read models for run panels. LIMIT is applied before JSON is decoded.
 use super::{
     Store,
-    queries::{AssessmentBasis, AssessmentEvidence, ItemSummary, bodies},
+    queries::{ItemSummary, bodies},
 };
 use crate::{Error, Result, records::*};
 use serde::{Deserialize, Serialize};
@@ -151,7 +151,7 @@ impl Store {
     }
 
     /// Fetch just the titles used by a page of matches, not every candidate's
-    /// reviews, assessments, or source/evidence inventory.
+    /// reviews, or source/evidence inventory.
     pub async fn item_titles(
         &self,
         run_id: &RunId,
@@ -204,72 +204,21 @@ impl Store {
         let rows = sqlx::query(
             "SELECT i.id, i.kind, json_extract(i.body, '$.title') AS title, s.disposition,
                     r.rating, COALESCE(r.matches_played, 0) AS matches_played, COALESCE(r.stale, 0) AS stale,
-                    (SELECT COUNT(*) FROM reviews v WHERE v.item_id = i.id AND v.run_id = i.run_id) AS review_count,
-                    (SELECT a.body FROM assessments a WHERE a.item_id = i.id ORDER BY a.id DESC LIMIT 1) AS assessment
+                    (SELECT COUNT(*) FROM reviews v WHERE v.item_id = i.id AND v.run_id = i.run_id) AS review_count
              FROM items i JOIN item_states s ON s.item_id = i.id
              LEFT JOIN ratings r ON r.item_id = i.id AND r.rubric_id = ?
              WHERE i.run_id = ? AND (? = 0 OR (s.disposition = 'active' AND i.kind IN ('hypothesis', 'proposal')))
              ORDER BY r.rating IS NULL, r.rating DESC, i.id LIMIT ? OFFSET ?")
             .bind(rubric_id.map(PlanId::as_str)).bind(run_id.as_str()).bind(overview)
             .bind(page.limit).bind(page.offset).fetch_all(&mut *tx).await?;
-        // Resolve only evidence named by these assessments, in this same read
-        // transaction. No source/evidence/candidate inventory is materialized.
         let mut records = Vec::with_capacity(rows.len());
         for row in rows {
-            let assessment: Option<AssessmentRecord> = row
-                .get::<Option<String>, _>("assessment")
-                .map(|body| serde_json::from_str(&body))
-                .transpose()?;
-            let mut basis = None;
-            if let Some(record) = &assessment {
-                let mut named = Vec::with_capacity(record.evidence.len());
-                for link in &record.evidence {
-                    let body: String =
-                        sqlx::query_scalar("SELECT body FROM evidence WHERE id = ? AND run_id = ?")
-                            .bind(link.evidence_id.as_str())
-                            .bind(run_id.as_str())
-                            .fetch_optional(&mut *tx)
-                            .await?
-                            .ok_or_else(|| {
-                                Error::validation("assessment evidence is not recorded by this run")
-                            })?;
-                    let evidence: Evidence = serde_json::from_str(&body)?;
-                    let mut titles = Vec::new();
-                    for id in &evidence.source_ids {
-                        let title: Option<String> = sqlx::query_scalar("SELECT COALESCE(json_extract(body, '$.title'), id) FROM sources WHERE id = ? AND run_id = ?")
-                            .bind(id.as_str()).bind(run_id.as_str()).fetch_optional(&mut *tx).await?;
-                        if let Some(title) = title {
-                            titles.push(title);
-                        }
-                    }
-                    named.push(AssessmentEvidence {
-                        id: evidence.id,
-                        kind: evidence.kind,
-                        label: if titles.is_empty() {
-                            evidence.method
-                        } else {
-                            titles.join("; ")
-                        },
-                        relation: link.relation,
-                        claim: link.claim.clone(),
-                        limits: link.limits.clone(),
-                    });
-                }
-                basis = Some(AssessmentBasis {
-                    rationale: record.rationale.clone(),
-                    review_id: record.basis_review.clone(),
-                    decision_id: record.basis_decision.clone(),
-                    evidence: named,
-                });
-            }
             let kind: String = row.get("kind");
             records.push(ItemSummary {
                 id: ItemId::from_raw(row.get::<String, _>("id")),
                 kind: serde_json::from_value(serde_json::Value::String(kind))?,
                 title: row.get("title"),
                 disposition: row.get("disposition"),
-                assessment: assessment.map_or(Assessment::Untested, |a| a.assessment),
-                assessment_basis: basis,
                 rating: row.get("rating"),
                 matches_played: row.get::<i64, _>("matches_played") as u32,
                 stale_rating: row.get::<i64, _>("stale") != 0,

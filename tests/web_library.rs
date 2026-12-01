@@ -682,7 +682,6 @@ mod citations {
                     consistent_with_hypothesis: true,
                     expected_regardless: false,
                     alternative_explanations: vec![],
-                    label: uruk::records::ExplanatoryLabel::Neutral,
                 },
                 ObservationNote {
                     source_id: source.id.clone(),
@@ -692,7 +691,6 @@ mod citations {
                     consistent_with_hypothesis: true,
                     expected_regardless: false,
                     alternative_explanations: vec![],
-                    label: uruk::records::ExplanatoryLabel::Neutral,
                 },
             ],
         )
@@ -736,7 +734,6 @@ mod citations {
                 consistent_with_hypothesis: true,
                 expected_regardless: false,
                 alternative_explanations: vec![],
-                label: uruk::records::ExplanatoryLabel::Neutral,
             }],
         )
         .await;
@@ -771,7 +768,6 @@ mod citations {
                 consistent_with_hypothesis: true,
                 expected_regardless: false,
                 alternative_explanations: vec![],
-                label: uruk::records::ExplanatoryLabel::Neutral,
             }],
         )
         .await;
@@ -797,7 +793,6 @@ mod citations {
                 consistent_with_hypothesis: true,
                 expected_regardless: false,
                 alternative_explanations: vec![],
-                label: uruk::records::ExplanatoryLabel::Neutral,
             }],
         )
         .await;
@@ -837,7 +832,6 @@ mod citations {
                 consistent_with_hypothesis: true,
                 expected_regardless: false,
                 alternative_explanations: vec![],
-                label: uruk::records::ExplanatoryLabel::Neutral,
             }],
         )
         .await;

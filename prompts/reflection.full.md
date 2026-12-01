@@ -38,7 +38,6 @@ Respond with a single JSON object and no other text:
 
 {
   "assessment_text": "<the review>",
-  "proposed_assessment": "untested" | "plausible" | "contested" | "inconclusive",
   "evidence": [
     {"source_id": "<source id, or empty when citing an evidence record>",
      "evidence_id": "<existing evidence id, or null>",
@@ -60,7 +59,3 @@ Respond with a single JSON object and no other text:
   "next_actions": ["..."],
   "coverage_gaps": "<what material was unavailable or unsearched>"
 }
-
-Note: `proposed_assessment` here may not be `supported` or `refuted`. Those
-require claim-relevant empirical evidence recorded separately; a review's
-reading of the literature is not itself that evidence.

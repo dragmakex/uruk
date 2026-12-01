@@ -9,7 +9,6 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) struct Finding {
     summary: ItemSummary,
     item: ResearchItem,
-    assessment_record: Option<AssessmentRecord>,
     evidence: Vec<(Evidence, EvidenceLink)>,
     reviews: Vec<Review>,
     sources: Vec<Source>,
@@ -49,25 +48,9 @@ pub(super) async fn collect(
     let count = summaries.len();
     let mut findings = Vec::new();
     for summary in summaries.into_iter().take(5) {
-        let assessment_record = store.current_assessment_record(&summary.id).await?;
-        // The assessment's interpretation can differ from the historical link.
-        let mut evidence = Vec::new();
-        if let Some(record) = &assessment_record {
-            for link in &record.evidence {
-                evidence.push((store.get_evidence(&link.evidence_id).await?, link.clone()));
-            }
-        }
-        for (record, link) in store.evidence_for_item(&summary.id).await? {
-            if !evidence
-                .iter()
-                .any(|(_, current)| same_link(current, &link))
-            {
-                evidence.push((record, link));
-            }
-        }
+        let evidence: Vec<_> = store.evidence_for_item(&summary.id).await?;
         let mut finding = Finding {
             item: store.get_item(&summary.id).await?,
-            assessment_record,
             evidence,
             reviews: store.list_reviews_for_item(&summary.id).await?,
             summary,
@@ -256,39 +239,15 @@ fn render_reading(out: &mut String, finding: &Finding) {
 
 fn render_known_and_unknown(out: &mut String, finding: &Finding) {
     out.push_str("**What we know so far**\n\n");
-    let status = match finding.summary.assessment {
-        Assessment::Untested => "Not tested yet.",
-        Assessment::Plausible => "Promising after review, but not experimentally established.",
-        Assessment::Supported => "Evidence supports this idea within its stated limits.",
-        Assessment::Contested => "The evidence is mixed; the disagreement is unresolved.",
-        Assessment::Refuted => "Evidence goes against this idea or something it depends on.",
-        Assessment::Inconclusive => "The available checks did not settle whether this works.",
-    };
-    out.push_str(&format!("{status}\n\n"));
-    if let Some(record) = &finding.assessment_record {
-        out.push_str(&format!("{}\n\n", record.rationale));
-        if record.evidence.is_empty() {
-            out.push_str("This assessment does not cite evidence; reasoning alone does not show that the idea works.\n\n");
-        }
-    }
     for (evidence, link) in &finding.evidence {
-        let current = finding
-            .assessment_record
-            .as_ref()
-            .is_some_and(|r| r.evidence.iter().any(|l| same_link(l, link)));
         let relation = match link.relation {
             EvidenceRelation::Supports => "Supports this idea",
             EvidenceRelation::Contradicts => "Goes against this idea",
             EvidenceRelation::Inconclusive => "Does not settle the question",
             EvidenceRelation::Context => "Background information",
         };
-        let role = if current {
-            "used in the current assessment"
-        } else {
-            "Background only; not used in the current assessment"
-        };
         out.push_str(&format!(
-            "- **{relation}** ({role}): {}\n  - What was found: {}\n  - How it was obtained: {}\n",
+            "- **{relation}**: {}\n  - What was found: {}\n  - How it was obtained: {}\n",
             link.justification, evidence.content, evidence.method
         ));
         if evidence.kind == EvidenceKind::AgentCritique {
@@ -338,13 +297,4 @@ fn render_known_and_unknown(out: &mut String, finding: &Finding) {
         }
         out.push('\n');
     }
-}
-
-fn same_link(a: &EvidenceLink, b: &EvidenceLink) -> bool {
-    a.evidence_id == b.evidence_id
-        && a.item_id == b.item_id
-        && a.claim == b.claim
-        && a.relation == b.relation
-        && a.justification == b.justification
-        && a.limits == b.limits
 }

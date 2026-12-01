@@ -3,8 +3,8 @@ use crate::Result;
 use crate::records::*;
 use crate::store::Store;
 
-/// Only a successful original experiment whose result is cited as support by
-/// a current Supported assessment is eligible. A context link is insufficient.
+/// Only a successful original experiment whose recorded result is linked as
+/// support for the claim is eligible. A context link is insufficient.
 pub async fn supported_targets(
     store: &Store,
     run_id: &RunId,
@@ -28,23 +28,23 @@ pub async fn supported_targets(
         {
             continue;
         }
-        let Some(record) = store.current_assessment_record(id).await? else {
-            continue;
-        };
-        if record.assessment != Assessment::Supported {
-            continue;
-        }
-        for link in &record.evidence {
-            if link.item_id == *id
-                && link.relation == EvidenceRelation::Supports
-                && experiment.evidence_ids.contains(&link.evidence_id)
-            {
-                let evidence = store.get_evidence(&link.evidence_id).await?;
-                if evidence.run_id == *run_id && evidence.kind == EvidenceKind::ComputationalResult
-                {
-                    targets.push(id.clone());
-                    break;
-                }
+        // A recorded result of this very experiment must support the claim.
+        // A context link or a different observation is insufficient.
+        let links = store.list_evidence_links(id).await?;
+        for evidence_id in &experiment.evidence_ids {
+            let Ok(evidence) = store.get_evidence(evidence_id).await else {
+                continue;
+            };
+            if evidence.run_id != *run_id || evidence.kind != EvidenceKind::ComputationalResult {
+                continue;
+            }
+            if links.iter().any(|link| {
+                link.item_id == *id
+                    && &link.evidence_id == evidence_id
+                    && link.relation == EvidenceRelation::Supports
+            }) {
+                targets.push(id.clone());
+                break;
             }
         }
     }

@@ -74,9 +74,9 @@ pub fn debate_final_json(title: &str, claim: &str) -> String {
 
 /// A review reply matching the review contract.
 pub fn review_json(assessment: &str, objection: &str, fatal: bool) -> String {
+    let _ = assessment;
     serde_json::json!({
         "assessment_text": format!("review finding: {objection}"),
-        "proposed_assessment": assessment,
         "evidence": [],
         "objections": [{
             "description": objection,
@@ -94,7 +94,6 @@ pub fn review_json(assessment: &str, objection: &str, fatal: bool) -> String {
 pub fn full_review_json(source_id: &str, relation: &str) -> String {
     serde_json::json!({
         "assessment_text": "grounded finding: the cited passage bears on the claim",
-        "proposed_assessment": "plausible",
         "evidence": [{
             "source_id": source_id,
             "locator": "p. 2",
@@ -115,7 +114,6 @@ pub fn full_review_json(source_id: &str, relation: &str) -> String {
 pub fn exec_request_review_json(program: &str, args: &[&str], input: &str) -> String {
     serde_json::json!({
         "assessment_text": "screening: the claim can be checked by computation",
-        "proposed_assessment": "plausible",
         "evidence": [],
         "objections": [],
         "unknowns": [],
@@ -528,14 +526,12 @@ pub async fn seed_review(f: &Fixture, item: &ResearchItem) -> Review {
         item_hash: item.content_hash.clone(),
         strategy: ReviewStrategy::Initial,
         assessment_text: "reviewed".into(),
-        proposed_assessment: Assessment::Plausible,
         evidence: vec![],
         objections: vec![],
         unknowns: vec![],
         next_actions: vec![],
         execution_requests: vec![],
         observations: vec![],
-        explanatory_label: None,
         score: None,
         author: Author::Agent {
             role: "reflection".into(),
@@ -617,14 +613,12 @@ pub async fn seed_observation_review(
         item_hash: item.content_hash.clone(),
         strategy: ReviewStrategy::Observation,
         assessment_text: "observation review".into(),
-        proposed_assessment: Assessment::Untested,
         evidence: vec![],
         objections: vec![],
         unknowns: vec![],
         next_actions: vec![],
         execution_requests: vec![],
         observations,
-        explanatory_label: None,
         score: None,
         author: Author::Agent {
             role: "reflection".into(),

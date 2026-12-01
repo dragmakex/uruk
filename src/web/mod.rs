@@ -289,6 +289,14 @@ pub fn router(state: AppState) -> Router {
             "/api/runs/{run_id}/sources/{source_id}/passages",
             get(routes::source_passages),
         )
+        .route(
+            "/api/runs/{run_id}/sources/{source_id}/report.md",
+            get(routes::source_paper_report_markdown),
+        )
+        .route(
+            "/api/runs/{run_id}/sources/{source_id}/report.json",
+            get(routes::source_paper_report_json),
+        )
         .route("/api/runs/{run_id}/passages", get(routes::passages))
         .route("/api/runs/{run_id}/citations", get(routes::citations))
         .route("/api/library", get(routes::library))

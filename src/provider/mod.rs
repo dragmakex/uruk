@@ -451,7 +451,6 @@ fn no_provider_deliverable() -> String {
 fn no_provider_review() -> String {
     serde_json::json!({
         "assessment_text": "No model provider is configured for this run, so no review was performed.",
-        "proposed_assessment": "inconclusive",
         "objections": [],
         "unknowns": ["No model provider was configured."],
         "next_actions": [],

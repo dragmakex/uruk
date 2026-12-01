@@ -39,16 +39,6 @@ Procedure:
    the claim's actual scope or a necessary assumption. Weak or off-scope
    evidence is not disproof.
 
-Labels:
-    already_explained              — consistent, but the causes are known.
-    other_explanations_more_likely — could explain, but better explanations exist.
-    missing_piece                  — offers a novel, plausible explanation.
-    neutral                        — neither explains nor is contradicted.
-    disproved                      — observations contradict the hypothesis.
-
-If the observations are expected whether or not the hypothesis holds, and do
-not contradict it, the label is neutral.
-
 Respond with a single JSON object and no other text:
 
 {
@@ -60,13 +50,11 @@ Respond with a single JSON object and no other text:
       "cause_established": <bool>,
       "consistent_with_hypothesis": <bool>,
       "expected_regardless": <bool>,
-      "alternative_explanations": ["..."],
-      "label": "<one of the five labels>"
+      "alternative_explanations": ["..."]
     }
   ],
   "summary": "<whether it explains a subset, and why>",
   "disproof": "<any contradiction, with the scope it bears on, or 'none'>",
-  "label": "<overall label for the hypothesis>",
   "rationale": "<concise reasoning>",
   "uncertainty": "<what this review could not resolve>"
 }

@@ -1,7 +1,7 @@
 //! The controlled write path (SPEC §6, §9.2).
 //!
 //! Every scientific record enters through here. Agents propose; this module
-//! validates and commits. Assessment writes pass the §4.3 gate, match writes
+//! validates and commits. Match writes
 //! apply an Elo update exactly once, and a task's records are committed with
 //! its outcome and settlement in one transaction through [`RecordBatch`].
 //!
@@ -16,8 +16,7 @@ use sqlx::{Row, SqliteConnection};
 /// Records a task proposes, committed atomically with its outcome (SPEC §9.2).
 ///
 /// Order of application matters: items before dispositions and reviews,
-/// evidence before links and assessments, reviews before the assessments that
-/// cite them.
+/// evidence before links, reviews before the links that cite them.
 #[derive(Debug, Clone, Default)]
 pub struct RecordBatch {
     pub items: Vec<ResearchItem>,
@@ -25,7 +24,6 @@ pub struct RecordBatch {
     pub evidence: Vec<Evidence>,
     pub links: Vec<EvidenceLink>,
     pub reviews: Vec<Review>,
-    pub assessments: Vec<AssessmentRecord>,
     pub decisions: Vec<Decision>,
     pub artifacts: Vec<Artifact>,
     pub experiments: Vec<Experiment>,
@@ -86,9 +84,6 @@ impl RecordBatch {
         }
         for r in &self.reviews {
             insert_review_in_tx(conn, r).await?;
-        }
-        for a in &self.assessments {
-            record_assessment_in_tx(conn, a).await?;
         }
         for d in &self.decisions {
             insert_decision_in_tx(conn, d).await?;
@@ -405,16 +400,6 @@ impl Store {
         guard.commit().await
     }
 
-    /// Record an epistemic assessment, enforcing the §4.3 gate.
-    ///
-    /// This is the only path by which an item becomes `Supported` or
-    /// `Refuted`, so agent opinion cannot promote itself.
-    pub async fn record_assessment(&self, record: &AssessmentRecord) -> Result<()> {
-        let mut guard = self.begin_write().await?;
-        record_assessment_in_tx(guard.conn(), record).await?;
-        guard.commit().await
-    }
-
     pub async fn insert_decision(&self, decision: &Decision) -> Result<()> {
         let mut guard = self.begin_write().await?;
         insert_decision_in_tx(guard.conn(), decision).await?;
@@ -627,7 +612,7 @@ pub(crate) async fn insert_item_in_tx(
     Ok(())
 }
 
-/// Disposition never touches the item's content or its assessment.
+/// Disposition never touches the item's content.
 pub(crate) async fn set_disposition_in_tx(
     conn: &mut SqliteConnection,
     item_id: &ItemId,
@@ -672,7 +657,7 @@ pub(crate) async fn insert_evidence_in_tx(
     Ok(())
 }
 
-/// "New evidence makes dependent assessments/comparisons candidates for
+/// "New evidence makes dependent comparisons candidates for
 /// re-review... visibly mark stale rankings until refreshed."
 pub(crate) async fn link_evidence_in_tx(
     conn: &mut SqliteConnection,
@@ -752,77 +737,6 @@ pub(crate) async fn insert_review_in_tx(
     .bind(review.strategy.as_str())
     .bind(serde_json::to_string(review)?)
     .bind(to_rfc3339(review.created_at))
-    .execute(&mut *conn)
-    .await?;
-    Ok(())
-}
-
-/// The §4.3 gate. Evidence kinds are resolved from storage rather than
-/// trusted from the caller, and the basis must exist.
-pub(crate) async fn record_assessment_in_tx(
-    conn: &mut SqliteConnection,
-    record: &AssessmentRecord,
-) -> Result<()> {
-    let mut kinds = Vec::with_capacity(record.evidence.len());
-    for link in &record.evidence {
-        let body: Option<String> = sqlx::query_scalar("SELECT body FROM evidence WHERE id = ?")
-            .bind(link.evidence_id.as_str())
-            .fetch_optional(&mut *conn)
-            .await?;
-        let Some(body) = body else {
-            return Err(Error::not_found(format!(
-                "assessment cites unknown evidence {}",
-                link.evidence_id
-            )));
-        };
-        let evidence: Evidence = serde_json::from_str(&body)?;
-        kinds.push(evidence.kind);
-    }
-
-    validate_assessment(
-        &record.item_id,
-        record.assessment,
-        &record.evidence,
-        &kinds,
-        record.basis_review.as_ref(),
-        record.basis_decision.as_ref(),
-    )?;
-
-    // A basis that does not exist is no basis at all: §4.3 requires the
-    // assessment to reference a Review or Decision *explaining* it.
-    if let Some(review_id) = &record.basis_review {
-        let found: Option<String> = sqlx::query_scalar("SELECT id FROM reviews WHERE id = ?")
-            .bind(review_id.as_str())
-            .fetch_optional(&mut *conn)
-            .await?;
-        if found.is_none() {
-            return Err(Error::not_found(format!(
-                "assessment cites review {review_id}, which does not exist"
-            )));
-        }
-    }
-    if let Some(decision_id) = &record.basis_decision {
-        let found: Option<String> = sqlx::query_scalar("SELECT id FROM decisions WHERE id = ?")
-            .bind(decision_id.as_str())
-            .fetch_optional(&mut *conn)
-            .await?;
-        if found.is_none() {
-            return Err(Error::not_found(format!(
-                "assessment cites decision {decision_id}, which does not exist"
-            )));
-        }
-    }
-
-    sqlx::query(
-        "INSERT INTO assessments (item_id, assessment, basis_review, basis_decision, body, assessed_at)
-             VALUES (?, ?, ?, ?, ?, ?)",
-    )
-    .bind(record.item_id.as_str())
-    .bind(record.assessment.as_str())
-    .bind(record.basis_review.as_ref().map(|r| r.0.clone()))
-    .bind(record.basis_decision.as_ref().map(|d| d.0.clone()))
-    .bind(serde_json::to_string(record)?)
-    .bind(to_rfc3339(record.assessed_at))
     .execute(&mut *conn)
     .await?;
     Ok(())

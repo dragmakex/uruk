@@ -33,6 +33,17 @@ fn public_url(source: &Source) -> Option<&str> {
     .then_some(url)
 }
 
+/// The plain title, safe for a heading or a page `<title>`.
+pub(super) fn title_plain(source: &Source) -> String {
+    let label = source
+        .title
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| source.short_citation());
+    label.replace(['\n', '\r'], " ")
+}
+
 pub(super) fn access_priority(source: &Source) -> u8 {
     match source.access {
         AccessLevel::FullText => 0,

@@ -848,14 +848,6 @@ async fn task_mode_delivers_last_and_never_reviews_the_deliverable() {
                 && t.input_refs.iter().any(|r| synthesis.contains(r))),
         "the deliverable is not a candidate and must not be reviewed"
     );
-    assert_eq!(
-        f.store
-            .current_assessment(&ItemId::from_raw(synthesis[0].clone()))
-            .await
-            .unwrap(),
-        Assessment::Untested,
-        "a synthesis carries no epistemic assessment"
-    );
 }
 
 /// A debate stops at its cap without fabricating a winner (SPEC §6, §13).
@@ -920,7 +912,6 @@ async fn judge_inputs_exclude_scores_and_ratings() {
             item_hash: item.content_hash.clone(),
             strategy: ReviewStrategy::Full,
             assessment_text: "SUBSTANTIVE_FINDING_MARKER".into(),
-            proposed_assessment: Assessment::Plausible,
             evidence: vec![],
             objections: vec![Objection {
                 description: "OBJECTION_MARKER".into(),
@@ -932,7 +923,6 @@ async fn judge_inputs_exclude_scores_and_ratings() {
             next_actions: vec![],
             execution_requests: vec![],
             observations: vec![],
-            explanatory_label: None,
             score: Some(score),
             author: Author::Agent {
                 role: "reflection".into(),

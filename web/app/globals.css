@@ -2426,3 +2426,11 @@ summary.item-row::after {
     margin-bottom: 10px;
   }
 }
+
+/* Page-head action rows: grouped buttons beside the title. */
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}

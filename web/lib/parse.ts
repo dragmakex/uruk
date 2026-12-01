@@ -9,7 +9,6 @@
  */
 
 import type {
-  AssessmentBasis,
   AgentPanel,
   AgentState,
   ApiErrorBody,
@@ -332,23 +331,6 @@ function parseUsage(value: unknown, path: string): BudgetUsage {
   };
 }
 
-function parseAssessmentBasis(value: unknown, path: string): AssessmentBasis | null {
-  if (value === null) return null;
-  const r = record(value, path);
-  return {
-    rationale: str(r.rationale, `${path}.rationale`),
-    review_id: strOrNull(r.review_id, `${path}.review_id`),
-    decision_id: strOrNull(r.decision_id, `${path}.decision_id`),
-    evidence: array(r.evidence, `${path}.evidence`).map((value, i) => {
-      const p = `${path}.evidence[${i}]`;
-      const e = record(value, p);
-      return { id: str(e.id, `${p}.id`), label: str(e.label, `${p}.label`),
-        kind: str(e.kind, `${p}.kind`), relation: str(e.relation, `${p}.relation`),
-        claim: str(e.claim, `${p}.claim`), limits: strOrNull(e.limits, `${p}.limits`) };
-    }),
-  };
-}
-
 function parseItem(value: unknown, path: string): ItemCard {
   const r = record(value, path);
   return {
@@ -356,8 +338,6 @@ function parseItem(value: unknown, path: string): ItemCard {
     kind: str(r.kind, `${path}.kind`),
     title: str(r.title, `${path}.title`),
     disposition: str(r.disposition, `${path}.disposition`),
-    assessment: str(r.assessment, `${path}.assessment`),
-    assessment_basis: parseAssessmentBasis(r.assessment_basis, `${path}.assessment_basis`),
     rating: numOrNull(r.rating, `${path}.rating`),
     matches_played: num(r.matches_played, `${path}.matches_played`),
     stale_rating: bool(r.stale_rating, `${path}.stale_rating`),
