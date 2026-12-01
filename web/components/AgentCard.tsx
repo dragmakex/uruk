@@ -121,9 +121,10 @@ export function AgentCard({
             </span>
           </p>
         )}
-        {failed !== null && failed.error !== null && (
+        {panel.counts.failed > 0 && (
           <p className="agent-error">
-            {panel.counts.failed} failed: {failed.error}
+            {panel.counts.failed} task{panel.counts.failed === 1 ? "" : "s"}{" "}
+            failed without completing.
           </p>
         )}
         {panel.assignments !== null && panel.assignments.length > 0 && (
