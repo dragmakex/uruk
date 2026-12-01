@@ -463,7 +463,7 @@ GET  /api/runs/{id}/passages?q=…    # offline FTS5 passage search
 GET  /api/library                   # sources across this browser's runs
 ```
 
-Web runs grant no permissions beyond provider disclosure. In particular, computational execution is unavailable in the web-only product.
+Web runs grant no permissions beyond provider disclosure by default. Computational execution is available only as an explicit opt-in (`allow_execute` on the run request) and, when granted, uses the engine's contained execution per §9.3 — run-owned workspace, copied inputs, clean environment, OS sandbox — refusing uncontained execution outright.
 
 Store the normalized goal, effective configuration, permissions, model-work limits, model/tool/prompt versions, and input hashes for every run.
 

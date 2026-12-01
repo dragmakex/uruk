@@ -72,6 +72,14 @@ pub struct StartRunRequest {
     /// `allow_network`.
     #[serde(default)]
     pub search: bool,
+    /// Opt in to local subprocess execution (computational tasks: running
+    /// analysis code, producing figures). Execution is contained per
+    /// SPEC §9.3 — a per-task workspace inside the run's own directory,
+    /// inputs copied in from the run's read paths, clean environment, and
+    /// OS-level sandboxing (bubblewrap/sandbox-exec) — and it refuses to
+    /// run uncontained rather than run wide. Off by default.
+    #[serde(default)]
+    pub allow_execute: bool,
     /// Narrow the connector set after `search` (subset of `openalex`,
     /// `crossref`, `arxiv`). Requires `search`.
     #[serde(default)]
@@ -99,6 +107,8 @@ pub struct ValidatedStart {
     pub input_urls: Vec<String>,
     pub upload_ids: Vec<UploadId>,
     pub allow_network: bool,
+    /// Whether the request opted into contained local execution.
+    pub allow_execute: bool,
     /// `search:*` allowlist entries; empty means search was not opted
     /// into.
     pub connector_tools: Vec<String>,
@@ -348,20 +358,23 @@ pub fn validate(req: StartRunRequest) -> Result<ValidatedStart> {
         input_urls: clean_input_urls(req.input_urls)?,
         upload_ids: clean_upload_ids(req.upload_ids)?,
         allow_network: req.allow_network,
+        allow_execute: req.allow_execute,
         connector_tools: connector_tools(req.allow_network, req.search, req.search_connectors)?,
         dry_run: req.dry_run,
     })
 }
 
 /// The permissions a web-started run gets: exactly what the request
-/// granted, plus provider disclosure. Local execution remains unavailable
-/// to anonymous web runs.
+/// granted, plus provider disclosure. Local execution runs only when the
+/// request opted in with `allow_execute` — the execution tool itself is
+/// contained per SPEC §9.3 (run-owned workspace, copied inputs, clean
+/// environment, OS sandbox) and refuses uncontained execution outright.
 fn permissions_for(v: &ValidatedStart, read_paths: Vec<String>) -> Permissions {
     Permissions {
         read_paths,
         write_paths: vec![],
         network: v.allow_network,
-        execute: false,
+        execute: v.allow_execute,
         allowed_tools: v.connector_tools.clone(),
         disclose_to_provider: true,
     }
@@ -645,6 +658,7 @@ mod tests {
             input_urls: vec![],
             upload_ids: vec![],
             allow_network: false,
+            allow_execute: false,
             search: false,
             search_connectors: None,
             dry_run: false,
@@ -963,7 +977,7 @@ mod tests {
     }
 
     #[test]
-    fn web_permissions_never_grant_execution() {
+    fn web_runs_default_to_no_execution() {
         let v = validate(StartRunRequest {
             allow_network: true,
             search: true,
@@ -976,5 +990,21 @@ mod tests {
         assert!(p.disclose_to_provider);
         assert_eq!(p.allowed_tools, v.connector_tools);
         assert_eq!(p.read_paths, vec![".uruk/uploads/d/upl_1".to_string()]);
+    }
+
+    #[test]
+    fn web_execute_opt_in_grants_contained_execution() {
+        let v = validate(StartRunRequest {
+            allow_execute: true,
+            ..request("q")
+        })
+        .expect("valid");
+        assert!(v.allow_execute);
+        let p = permissions_for(&v, vec![".uruk/uploads/d/upl_1".into()]);
+        assert!(p.execute);
+        // The execution tool manages its own run-owned workspace; the
+        // request grants no general write paths.
+        assert!(p.write_paths.is_empty());
+        assert!(p.disclose_to_provider);
     }
 }

@@ -94,8 +94,14 @@ the project's only scheduler owner, the serve process also sweeps every
 few seconds for runs that belong on the queue but are not on it. Web-started
 runs accept the full research configuration —
 rubric guidance, budgets, source URLs, file inputs, and the explicit
-network and literature-search grants — but computational execution and
-arbitrary tool names remain unavailable. No
+network and literature-search grants — and an explicit `allow_execute`
+grant for contained local execution (computational tasks: running analysis
+code, producing figures). Execution is off by default and, when granted,
+is the engine's own contained execution per SPEC §9.3: a per-task
+workspace inside the run's directory, inputs copied in from the run's read
+paths, a clean environment, and OS-level sandboxing; it refuses to run
+uncontained rather than run wide. Arbitrary
+tool names remain unavailable. No
 request field ever names a server filesystem path: files enter web runs
 only through owner-bound uploads (`POST /api/uploads`), stored under a
 server-chosen location that never crosses the wire.
@@ -508,7 +514,9 @@ nothing here has been deployed.
   creation, listing, deletion, owner isolation, size/count/type bounds,
   and path-shaped name refusal. `tests/web_start_config.rs` covers the
   full start configuration: goal-record round-trips, grant semantics,
-  upload ingestion, dry-run previews, and the refusal of execution and
+  upload ingestion, dry-run previews, the execution opt-in
+  (`allow_execute` defaults to no execution and grants the engine's
+  contained execution only), and the refusal of
   path fields. Everything is offline.
 - Frontend: `cd web && bun run check` runs ESLint, `tsc --noEmit`, Vitest
   (runtime parsers, formatting, the SSE reducer, form validation, agent
