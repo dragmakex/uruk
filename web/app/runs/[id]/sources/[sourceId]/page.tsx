@@ -111,12 +111,20 @@ export default async function SourcePage({
     <div className="canvas canvas-narrow">
       <div className="page-head">
         <h1>{source.title ?? "untitled source"}</h1>
-        <Button
-          href={`/runs/${encodeURIComponent(id)}`}
-          variant="outline" size="sm"
-        >
-          Run {shortRunId(id)}
-        </Button>
+        <div className="head-actions">
+          <Button
+            href={`/runs/${encodeURIComponent(id)}`}
+            variant="outline" size="sm"
+          >
+            Run {shortRunId(id)}
+          </Button>
+          <Button href={`${base}/report.md`} variant="outline" size="sm">
+            Paper report
+          </Button>
+          <Button href={`${base}/report.json`} variant="outline" size="sm">
+            Full record (JSON)
+          </Button>
+        </div>
       </div>
 
       {source.authors !== null && (

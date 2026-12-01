@@ -406,6 +406,32 @@ pub struct SourcePassagesQuery {
     limit: Option<usize>,
 }
 
+/// The human-readable paper report: what this run drew from one recorded
+/// source, in the co-scientist structure, from persisted records only.
+pub async fn source_paper_report_markdown(
+    State(state): State<AppState>,
+    owned: OwnedSource,
+) -> ApiResult<axum::response::Response> {
+    let report =
+        crate::report::build_paper_report(state.store(), &owned.run_id, &owned.source).await?;
+    Ok((
+        [("content-type", "text/markdown; charset=utf-8")],
+        report.markdown,
+    )
+        .into_response())
+}
+
+/// The agent paper report: the same source's full recorded detail — every
+/// passage, linked idea, evidence relation, observation, and rating.
+pub async fn source_paper_report_json(
+    State(state): State<AppState>,
+    owned: OwnedSource,
+) -> ApiResult<Json<serde_json::Value>> {
+    let report =
+        crate::report::build_paper_report(state.store(), &owned.run_id, &owned.source).await?;
+    Ok(Json(report.agentic))
+}
+
 pub async fn source_passages(
     State(state): State<AppState>,
     owned: OwnedSource,
