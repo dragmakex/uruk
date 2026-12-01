@@ -253,8 +253,8 @@ async fn an_outage_keeps_the_head_running_and_followers_queued_then_resumes_in_o
         );
     }
 
-    // The API tells the truth: queued position, waiting for the provider,
-    // nothing failed.
+    // The API tells the truth: queued position, a wait that is visible as
+    // a fact, and none of the failure detail behind it.
     let snap_a = snapshot(&app, &a).await;
     assert_eq!(snap_a["run"]["state"], "running");
     assert!(
@@ -263,11 +263,14 @@ async fn an_outage_keeps_the_head_running_and_followers_queued_then_resumes_in_o
         snap_a["run"]
     );
     assert!(
-        snap_a["run"]["provider_wait"]["note"]
-            .as_str()
-            .is_some_and(|n| !n.is_empty()),
-        "the last transient failure is reported: {}",
+        snap_a["run"]["provider_wait"]["since"].as_str().is_some(),
+        "the wait carries its opening instant: {}",
         snap_a["run"]
+    );
+    let serialized = snap_a["run"].to_string();
+    assert!(
+        !serialized.contains("HTTP 503") && !serialized.contains("overloaded"),
+        "the failure detail stays internal: {serialized}"
     );
     assert_eq!(snap_a["run"]["queue_position"], serde_json::Value::Null);
     let snap_b = snapshot(&app, &b).await;
@@ -958,11 +961,45 @@ async fn browsers_take_turns_and_positions_show_the_projected_order() {
         vec![a1, b1, c1, a2, b2, a3],
         "one run per browser per cycle"
     );
+
+    // A run queued after completed runs gets a derived ETA: the recorded
+    // research time of the recent completions is the only basis it offers.
+    // Runs are visible per browser, so Carol reads her own run. With the
+    // provider down, the head of the queue activates and pauses, and the
+    // follower stays queued behind it.
+    provider.set_available(false);
+    let _head = start_as(&app, "carol two", &carol).await;
+    let next = start_as(&app, "carol three", &carol).await;
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/runs/{next}"))
+                .header(header::COOKIE, format!("uruk_browser={carol}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let snap = body_json(response).await["snapshot"].clone();
+    assert_eq!(snap["run"]["state"], "queued");
+    assert_eq!(
+        snap["run"]["queue_position"], 2,
+        "the paused head stays ahead"
+    );
+    // The ETA must be present whenever completed runs exist as a basis;
+    // with the scripted provider it may legitimately be zero seconds.
+    assert!(
+        snap["run"]["eta_seconds"].is_u64(),
+        "the ETA derives from completed runs: {}",
+        snap["run"]
+    );
 }
 
 /// Exactly the keys a snapshot's `run` object may carry: a follower's
 /// view of the head's outage must not grow identity fields.
-const RUN_META_KEYS: [&str; 11] = [
+const RUN_META_KEYS: [&str; 12] = [
     "id",
     "state",
     "stop_condition",
@@ -972,6 +1009,7 @@ const RUN_META_KEYS: [&str; 11] = [
     "started_at",
     "queue_position",
     "paused_secs",
+    "eta_seconds",
     "provider_wait",
     "queue_provider_waiting",
 ];

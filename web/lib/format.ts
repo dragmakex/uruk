@@ -1,9 +1,10 @@
 /**
- * Presentation helpers. Everything here renders real recorded facts;
- * nothing estimates or invents (no fake "est. 4 min").
+ * Presentation helpers. Everything here renders real recorded facts or
+ * figures derived from them (the queue ETA comes from recent completed
+ * runs and is labeled as an estimate); nothing invents activity.
  */
 
-import type { ProviderWait, RunState } from "./types";
+import type { RunState } from "./types";
 import { TERMINAL_STATES } from "./types";
 
 /** `mm:ss` under an hour, `h:mm:ss` from there, clamped at zero. */
@@ -85,13 +86,39 @@ function clockUtc(instant: string): string {
   return `${new Date(t).toISOString().slice(11, 16)} UTC`;
 }
 
+/** `HH:MM UTC` at now plus `seconds`, or null when there is no basis. */
+export function etaClockUtc(seconds: number | null): string | null {
+  if (seconds === null || !Number.isFinite(seconds) || seconds <= 0) {
+    return null;
+  }
+  return clockUtc(new Date(Date.now() + seconds * 1000).toISOString());
+}
+
 /**
- * One factual sentence about an open provider wait: when it started and,
- * when the adapter recorded one, the last transient failure.
+ * The queued box's one sentence: the place, and when this run's turn
+ * typically comes, derived from recent completed runs. Without a basis
+ * it says so instead of inventing a time.
  */
-export function providerWaitNote(wait: ProviderWait): string {
-  const base = `waiting for the model provider since ${clockUtc(wait.since)}`;
-  return wait.note ? `${base} (${wait.note})` : base;
+export function queuedNote(position: number, etaSeconds: number | null): string {
+  const place = queueNote(position);
+  const eta = etaClockUtc(etaSeconds);
+  if (eta === null) {
+    return position <= 1
+      ? "You are next; it starts as soon as a slot frees."
+      : `Position ${position}: ${place}. Starts when the runs ahead finish.`;
+  }
+  return position <= 1
+    ? `You are next; it typically starts around ${eta}.`
+    : `Position ${position}: ${place}; typically starts around ${eta}.`;
+}
+
+/**
+ * The one sentence for a run paused while the engine is at capacity.
+ * It states the recorded fact — the run keeps its place and resumes by
+ * itself — and nothing about internal failures.
+ */
+export function pausedNote(): string {
+  return "The engine is at capacity right now. Your run keeps its place and resumes automatically.";
 }
 
 const MODEL_ROUTING_HOSTS = new Set([

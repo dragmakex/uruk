@@ -156,7 +156,6 @@ function parseProviderWait(value: unknown, path: string): ProviderWait | null {
   const r = record(value, path);
   return {
     since: str(r.since, `${path}.since`),
-    note: strOrNull(r.note, `${path}.note`),
   };
 }
 
@@ -187,6 +186,7 @@ function parseRunMeta(value: unknown, path: string): RunMeta {
       r.queue_provider_waiting,
       `${path}.queue_provider_waiting`,
     ),
+    eta_seconds: numOrNullRequired(r, "eta_seconds", path),
   };
 }
 

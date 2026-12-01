@@ -13,6 +13,7 @@ export function snapshotFixture(): unknown {
       paused_secs: 0,
       provider_wait: null,
       queue_provider_waiting: false,
+      eta_seconds: null,
     },
     goal: {
       question: "Which mechanisms could explain acquired resistance?",

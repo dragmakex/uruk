@@ -749,6 +749,30 @@ a {
   border-bottom-color: var(--fill);
 }
 
+/* A working agent is visible from across the page: a soft breathing ring
+   around the card, tied to the recorded task state. */
+.agent.is-thinking {
+  border-color: var(--fill);
+  animation: agent-glow 2.4s ease-in-out infinite;
+}
+
+@keyframes agent-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--fill) 55%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 18px 3px color-mix(in srgb, var(--fill) 55%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent.is-thinking {
+    animation: none;
+    box-shadow: 0 0 12px 2px color-mix(in srgb, var(--fill) 45%, transparent);
+  }
+}
+
 .agent.is-thinking .agent-role,
 .agent.is-thinking .agent-state {
   color: var(--fill-ink);

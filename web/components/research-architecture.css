@@ -213,14 +213,51 @@
   fill: none;
 }
 .wires .is-carrying {
-  stroke: var(--line);
+  stroke: var(--ink);
   stroke-dasharray: 5 5;
   stroke-width: 1.4;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--ink) 45%, transparent));
 }
 .handoff-pulse {
   fill: var(--ink);
   stroke: none;
   pointer-events: none;
+}
+.wire-message {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  max-width: 220px;
+  padding: 3px 10px;
+  border: var(--hairline) solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  animation: wire-message-in 900ms ease-out;
+}
+.wire-message-empty {
+  color: var(--muted);
+}
+@keyframes wire-message-in {
+  from {
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
 }
 .research-memory {
   grid-column: 2;
@@ -375,5 +412,8 @@
 @media (prefers-reduced-motion: reduce) {
   .handoff-pulse {
     display: none;
+  }
+  .wire-message {
+    animation: none;
   }
 }

@@ -42,8 +42,8 @@ describe("RunCommandStrip", () => {
     expect(screen.getByText("Queued #2")).toBeInTheDocument();
     expect(screen.getByText("Leader unrated")).toBeInTheDocument();
     value.run.queue_position = null;
-    value.run.provider_wait = { since: value.run.updated_at, note: null };
+    value.run.provider_wait = { since: value.run.updated_at };
     rerender(<RunCommandStrip snapshot={value} />);
-    expect(screen.getByText("Waiting for provider")).toBeInTheDocument();
+    expect(screen.getByText("Queued — waiting for a slot")).toBeInTheDocument();
   });
 });

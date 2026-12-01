@@ -683,6 +683,42 @@ impl Store {
         })
     }
 
+    /// Research wall-clock durations (whole seconds) of the most recently
+    /// completed runs, oldest first. Each duration is the run's own
+    /// `updated_at - started_at - paused_secs`: the recorded research time,
+    /// with settled provider waits removed. The basis for the queue's
+    /// honest "typically starts around" estimate; empty when no run has
+    /// completed yet.
+    ///
+    /// # Errors
+    ///
+    /// Propagates store failures.
+    pub async fn recent_research_durations(&self, limit: u32) -> Result<Vec<i64>> {
+        let rows = sqlx::query(
+            "SELECT updated_at, started_at, paused_secs FROM runs
+             WHERE state = 'completed' AND started_at IS NOT NULL
+             ORDER BY updated_at DESC LIMIT ?",
+        )
+        .bind(limit)
+        .fetch_all(self.pool())
+        .await?;
+        let mut durations = Vec::with_capacity(rows.len());
+        for row in rows {
+            let updated = from_rfc3339(&row.get::<String, _>("updated_at"))?;
+            let started = from_rfc3339(&row.get::<String, _>("started_at"))?;
+            let paused = row.get::<i64, _>("paused_secs");
+            let secs = (updated - started).whole_seconds() - paused;
+            // Instantly-finished runs are a real (if unhelpful) basis; the
+            // frontend renders a zero ETA as "starts when the runs ahead
+            // finish". Only a broken clock (negative) is no basis at all.
+            if secs >= 0 {
+                durations.push(secs);
+            }
+        }
+        durations.reverse();
+        Ok(durations)
+    }
+
     /// The queue facts of `run_id`'s snapshot (see [`QueueContext`]),
     /// read in one transaction: the projected position and the head's
     /// open wait cannot come from two different queue states. Both are

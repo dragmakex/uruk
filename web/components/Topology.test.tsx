@@ -180,7 +180,7 @@ describe("Topology", () => {
       /^M/,
     );
     expect(moves).toEqual([
-      { from: "supervisor", to: "reflection", kind: "arrival" },
+      { from: "supervisor", to: "reflection", kind: "arrival", strategy: "draft" },
     ]);
   });
 

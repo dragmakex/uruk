@@ -82,8 +82,11 @@ export function AgentCard({
     : panel.last_finished?.reasoning_preview
       ? panel.last_finished
       : null;
-  const detailHref = displayedTask
-    ? `/runs/${encodeURIComponent(runId)}/tasks/${encodeURIComponent(displayedTask.id)}/reasoning`
+  // Any task with a trace is worth opening; the card links to the full
+  // reasoning whenever one exists, preview or not.
+  const linkedTask = panel.current ?? panel.last_finished;
+  const detailHref = linkedTask
+    ? `/runs/${encodeURIComponent(runId)}/tasks/${encodeURIComponent(linkedTask.id)}/reasoning`
     : null;
 
   const content = (
@@ -118,9 +121,10 @@ export function AgentCard({
             </span>
           </p>
         )}
-        {failed !== null && failed.error !== null && (
+        {panel.counts.failed > 0 && (
           <p className="agent-error">
-            {panel.counts.failed} failed: {failed.error}
+            {panel.counts.failed} task{panel.counts.failed === 1 ? "" : "s"}{" "}
+            failed without completing.
           </p>
         )}
         {panel.assignments !== null && panel.assignments.length > 0 && (
@@ -143,7 +147,7 @@ export function AgentCard({
       </div>
       <footer className="agent-foot">
         <span className="micro">{footerStat(panel, stats)}</span>
-        {displayedTask !== null && (
+        {detailHref !== null && (
           <span className="agent-reasoning-link">Inspect thinking →</span>
         )}
       </footer>

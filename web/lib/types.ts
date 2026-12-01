@@ -30,12 +30,10 @@ export const TERMINAL_STATES: readonly RunState[] = [
 
 export type AgentState = "thinking" | "waiting" | "idle";
 
-/** A run's open wait for a transiently unavailable model provider. */
+/** A run's open wait while the engine is at capacity. */
 export interface ProviderWait {
-  /** When the upstream was last seen unavailable (RFC 3339). */
+  /** When the wait opened (RFC 3339). */
   since: string;
-  /** The transient failure last observed, as the adapter reported it. */
-  note: string | null;
 }
 
 export interface RunMeta {
@@ -54,13 +52,20 @@ export interface RunMeta {
   /** The outage being waited out; the run is still `running`, not failed. */
   provider_wait: ProviderWait | null;
   /**
-   * While this run holds a queue place (`queue_position` is set):
+   * While this run waits on the queue (`queue_position` is set):
    * whether the run being executed is waiting out a provider outage,
    * so the queued researcher knows why nothing moves. One bit only:
    * never which run, whose, since when, or what the provider said.
    * False after recovery, with nothing active, and off the queue.
    */
   queue_provider_waiting: boolean;
+  /**
+   * While this run holds a queue place: the expected start delay in
+   * whole seconds, derived from recent completed runs (position ×
+   * median research time). `null` when no completed run provides a
+   * basis yet; the UI then says so instead of inventing a number.
+   */
+  eta_seconds: number | null;
 }
 
 export interface BudgetView {

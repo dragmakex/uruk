@@ -171,7 +171,7 @@ describe("AgentCard", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Generation — view full reasoning" }),
-    ).toHaveAttribute("href", "/runs/run-test/tasks/task-previous/reasoning");
+    ).toHaveAttribute("href", "/runs/run-test/tasks/task-new/reasoning");
   });
 
   it("is not inspectable and omits thinking when the agent has no reasoning", () => {
@@ -198,7 +198,7 @@ describe("AgentCard", () => {
     expect(container.querySelector(".agent")).toHaveClass("is-idle");
   });
 
-  it("surfaces a failed task's recorded error", () => {
+  it("reports failed tasks without exposing backend error bodies", () => {
     const failing = panel({
       counts: { ...panel({}).counts, failed: 2 },
       last_finished: {
@@ -214,6 +214,9 @@ describe("AgentCard", () => {
       },
     });
     render(<AgentCard runId="run-test" panel={failing} stats={stats} />);
-    expect(screen.getByText(/2 failed: provider timeout/)).toBeInTheDocument();
+    expect(screen.getByText(/2 tasks failed without completing/)).toBeInTheDocument();
+    expect(
+      screen.queryByText(/provider timeout/),
+    ).not.toBeInTheDocument();
   });
 });

@@ -11,7 +11,7 @@ export function RunCommandStrip({ snapshot }: { snapshot: RunSnapshot }) {
   const status = run.queue_position !== null
     ? `Queued #${run.queue_position}`
     : run.provider_wait !== null && run.state === "running"
-      ? "Waiting for provider"
+      ? "Queued — waiting for a slot"
       : stateLabel(run.state).replace(/^./, (letter) => letter.toUpperCase());
   const cost = usage.cost_usd === null
     ? "Cost unknown"

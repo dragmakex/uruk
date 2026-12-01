@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 /** A card's status line is deliberately concise. */
 function cardState(run: RunOverview): string {
   if (run.state === "running" && run.paused_since !== null) {
-    return "waiting";
+    return "queued";
   }
   return stateLabel(run.state);
 }
@@ -24,7 +24,7 @@ function cardDetail(run: RunOverview): string | null {
     return `position ${run.queue_position} (${queueNote(run.queue_position)})`;
   }
   if (run.state === "running" && run.paused_since !== null) {
-    return "waiting for provider";
+    return "waiting for a slot";
   }
   return null;
 }

@@ -7,8 +7,8 @@ import {
   elapsedBetween,
   formatClock,
   isTerminal,
-  providerWaitNote,
-  queueNote,
+  pausedNote,
+  queuedNote,
   rankingMethod,
   roundLabel,
   shortRunId,
@@ -129,23 +129,6 @@ export function LiveRun({
       setAnnouncement(`Run is ${stateLabel(snapshot.run.state)}.`);
     }
   }, [snapshot]);
-
-  // A provider recovery is worth saying only as a transition: the head
-  // was waiting in an earlier snapshot and is not any more, while this
-  // run still waits on the queue. A first snapshot that is simply not
-  // waiting announces nothing, and leaving the queue clears the notice.
-  // Tracked as "state derived from the previous snapshot", adjusted
-  // during render, so no effect has to set state after the fact.
-  const queueWaiting: boolean | null =
-    snapshot !== null && snapshot.run.queue_position !== null
-      ? snapshot.run.queue_provider_waiting
-      : null;
-  const [seenQueueWaiting, setSeenQueueWaiting] = useState(queueWaiting);
-  const [providerRecovered, setProviderRecovered] = useState(false);
-  if (queueWaiting !== seenQueueWaiting) {
-    setSeenQueueWaiting(queueWaiting);
-    setProviderRecovered(seenQueueWaiting === true && queueWaiting === false);
-  }
 
   async function onStop() {
     if (!window.confirm("Stop this run? Pending work is cancelled.")) return;
@@ -284,59 +267,22 @@ export function LiveRun({
           >
             <h2>Queued</h2>
             <p>
-              position {run.queue_position}. Runs execute one at a time: yours in the order you started
-              them, taking turns with other researchers&apos; runs:{" "}
-              {queueNote(run.queue_position)}. Research begins when this run
-              reaches its turn. Stop remains available.
+              {run.queue_provider_waiting
+                ? `${queuedNote(run.queue_position, run.eta_seconds)} The engine is at capacity right now, so the runs ahead are paused. Yours starts automatically when its turn comes.`
+                : `${queuedNote(run.queue_position, run.eta_seconds)} Stop remains available.`}
             </p>
           </div>
         )}
 
-        {onQueue && run.queue_provider_waiting && (
-          <div
-            className="error-box"
-            role="status"
-            aria-label="Model provider status"
-            style={{ marginBottom: 24 }}
-          >
-            <h2>Waiting</h2>
-            <p>
-              Your place in the queue is preserved and this run will start
-              automatically when its turn comes; no action is required. Your
-              run has not started.
-            </p>
-          </div>
-        )}
-
-        {onQueue && !run.queue_provider_waiting && providerRecovered && (
+        {!onQueue && !terminal && run.provider_wait !== null && (
           <div
             className="empty-state"
             role="status"
-            aria-label="Model provider status"
+            aria-label="Paused"
             style={{ marginBottom: 24, maxWidth: "none" }}
           >
-            <h2>Available</h2>
-            <p>
-              The queue is moving again. Your place is unchanged and this run
-              will start automatically when its turn comes; no action is
-              required.
-            </p>
-          </div>
-        )}
-
-        {!terminal && run.provider_wait !== null && (
-          <div
-            className="error-box"
-            role="status"
-            aria-label="Waiting for the model provider"
-            style={{ marginBottom: 24 }}
-          >
-            <h2>Waiting</h2>
-            <p>
-              This run is still live: it is {providerWaitNote(run.provider_wait)}.
-              Work resumes automatically when the provider answers again, and
-              no action is required. Stop remains available.
-            </p>
+            <h2>Queued</h2>
+            <p>{pausedNote()} Stop remains available.</p>
           </div>
         )}
 
