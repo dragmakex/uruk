@@ -36,10 +36,9 @@ function manifestFacts(
     if (typeof u.tokens === "number") {
       facts.push({ label: "tokens", value: u.tokens.toLocaleString("en-US") });
     }
-    facts.push({
-      label: "cost",
-      value: typeof u.cost_usd === "number" ? `$${u.cost_usd.toFixed(4)}` : "unknown",
-    });
+    if (typeof u.cost_usd === "number") {
+      facts.push({ label: "cost", value: `$${u.cost_usd.toFixed(4)}` });
+    }
   }
   const counts = manifest.counts;
   if (typeof counts === "object" && counts !== null) {

@@ -330,6 +330,28 @@ describe("LiveRun", () => {
     expect(source!.closed).toBe(true);
   });
 
+  it("omits unknown cost in the finished banner but shows a recorded value", () => {
+    const finished = snapshotFixture() as {
+      run: Record<string, unknown>;
+      usage: Record<string, unknown>;
+    };
+    finished.run.state = "completed";
+    finished.run.stop_condition = "deliverable_satisfied";
+    const { unmount } = render(
+      <LiveRun runId="run_0412aa" initial={parseRunSnapshot(finished)} />,
+    );
+
+    const banner = screen.getByRole("heading", { name: "Completed" }).closest(".empty-state");
+    expect(banner).toHaveTextContent("12 model calls, 48,000 tokens.");
+    expect(banner).not.toHaveTextContent(/cost/i);
+
+    finished.usage.cost_usd = 0.25;
+    unmount();
+    render(<LiveRun runId="run_0412aa" initial={parseRunSnapshot(finished)} />);
+    const knownBanner = screen.getByRole("heading", { name: "Completed" }).closest(".empty-state");
+    expect(knownBanner).toHaveTextContent("$0.2500");
+  });
+
   it.each([
     ["budget-exhausted", "Budget exhausted"],
     ["cancelled", "Cancelled"],
