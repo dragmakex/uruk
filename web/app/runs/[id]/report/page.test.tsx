@@ -60,6 +60,21 @@ describe("ReportPage", () => {
     expect(disclosure).toHaveTextContent("tokens1,234");
   });
 
+  it("omits cost from run details when no dollar value was recorded", async () => {
+    fetchReportMock.mockResolvedValue({
+      run_id: "run_abc",
+      markdown: "# Report\n",
+      manifest: { usage: { model_calls: 25, tokens: 1234 } },
+    });
+
+    render(await ReportPage({ params: Promise.resolve({ id: "run_abc" }) }));
+
+    const disclosure = screen.getByText("Run details", { selector: "summary" }).closest("details");
+    expect(disclosure).toHaveTextContent("model calls25");
+    expect(disclosure).toHaveTextContent("tokens1,234");
+    expect(disclosure).not.toHaveTextContent(/cost/i);
+  });
+
   it("renders the budget status as plain UI copy", async () => {
     fetchReportMock.mockResolvedValue({
       run_id: "run_4b7b",

@@ -233,11 +233,8 @@ export function LiveRun({
             <h2>{stateLabel(run.state).replace(/^./, (letter) => letter.toUpperCase())}</h2>
             <p>
               {usage.model_calls} model calls, {usage.tokens.toLocaleString("en-US")}{" "}
-              tokens,{" "}
-              {usage.cost_usd !== null
-                ? `$${usage.cost_usd.toFixed(4)}`
-                : "cost unknown"}
-              .
+              tokens
+              {usage.cost_usd !== null && `, $${usage.cost_usd.toFixed(4)}`}.
             </p>
             <ButtonGroup equal>
               <Button

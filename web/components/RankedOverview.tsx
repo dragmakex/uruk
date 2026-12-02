@@ -20,12 +20,34 @@ export function RankedOverview({ snapshot }: { snapshot: RunSnapshot }) {
             const before = baseline?.ratings[item.id];
             const delta = before !== undefined && item.rating !== null ? item.rating - before : null;
             return (
-              <li key={item.id}>
-                <span className="micro-ink">{index === 0 ? "Leader" : `#${index + 1}`} {item.rating === null
-                  ? "unrated"
-                  : item.rating.toLocaleString("en-US", { maximumFractionDigits: 0 })}</span>
-                <h3>{item.title}</h3>
-                <span className="micro">{delta === null ? "Δ unavailable" : `Δ ${formatDelta(delta)}`}{item.stale_rating ? " (stale)" : ""}</span>
+              <li
+                key={item.id}
+                className={`candidate-card${index === 0 ? " is-leader" : ""}`}
+              >
+                <article aria-labelledby={`candidate-title-${item.id}`}>
+                  <div className="candidate-card-head">
+                    <span className="candidate-place">
+                      {index === 0 ? "Leader" : `#${index + 1}`}
+                    </span>
+                    <span className="candidate-elo">
+                      {item.rating === null
+                        ? "Unrated"
+                        : `Elo ${item.rating.toLocaleString("en-US", { maximumFractionDigits: 0 })}`}
+                    </span>
+                  </div>
+                  <h3 id={`candidate-title-${item.id}`}>{item.title}</h3>
+                  <div className="candidate-card-meta">
+                    <span className="micro candidate-delta">
+                      {delta === null ? "Δ unavailable" : `Δ ${formatDelta(delta)}`}
+                      {item.stale_rating ? " (stale)" : ""}
+                    </span>
+                    <span className="micro candidate-history">
+                      {item.matches_played} {item.matches_played === 1 ? "match" : "matches"}
+                      {" · "}
+                      {item.review_count} {item.review_count === 1 ? "review" : "reviews"}
+                    </span>
+                  </div>
+                </article>
               </li>
             );
           })}
