@@ -1,7 +1,7 @@
 //! Starting a run over the API: validation, record creation, and dispatch.
 //!
 //! The creation path supports everything an anonymous browser can be
-//! answerable for: mode, profile, deliverables, the
+//! answerable for: campaign goals, profile, deliverables, the
 //! rubric, budgets, URL inputs, owner-bound uploads, network retrieval,
 //! and opt-in literature search. Local subprocess execution and arbitrary
 //! tool names remain unavailable because the web surface has no
@@ -23,12 +23,13 @@ use time::OffsetDateTime;
 pub struct StartRunRequest {
     /// The research question: what would count as an answer.
     pub goal: String,
-    /// `task` (default) or `campaign`.
+    /// Legacy interoperability field. Omitted defaults to the full campaign
+    /// loop; the current browser client has no mode field or task selection.
     #[serde(default)]
     pub mode: Option<String>,
-    /// `simple` (default) or `tournament`: how hard Ranking argues. Both
-    /// keep Elo; `simple` caps comparison debates at a single turn,
-    /// `tournament` allows multi-turn scientific debate.
+    /// Debate depth for candidate generation and pairwise ranking. Both
+    /// methods update Elo after comparisons: `simple` (default) caps debates
+    /// at one turn, while `tournament` allows multi-turn scientific debate.
     #[serde(default)]
     pub ranking: Option<String>,
     /// Domain profile name recorded on the goal (SPEC §10).
@@ -46,9 +47,9 @@ pub struct StartRunRequest {
     pub max_model_calls: Option<u32>,
     #[serde(default)]
     pub max_iterations: Option<u32>,
-    /// Turn cap for multi-turn debates. Only meaningful with
-    /// `ranking: "tournament"` (2–10); `simple` is single-turn by
-    /// definition.
+    /// Turn cap for candidate-generation and pairwise ranking debates. Only
+    /// meaningful with `ranking: "tournament"` (2–10); `simple` is
+    /// single-turn by definition.
     #[serde(default)]
     pub max_debate_turns: Option<u32>,
     /// Open-access full-text acquisitions attempted per literature
@@ -282,7 +283,10 @@ pub fn validate(req: StartRunRequest) -> Result<ValidatedStart> {
     }
 
     let mode = match req.mode.as_deref() {
-        None | Some("task") => Mode::Task,
+        None => Mode::Campaign,
+        // Legacy callers and durable task-run fixtures still use this value;
+        // the current browser contract has no mode field or task choice.
+        Some("task") => Mode::Task,
         Some("campaign") => Mode::Campaign,
         Some(other) => {
             return Err(Error::validation(format!(
@@ -301,8 +305,9 @@ pub fn validate(req: StartRunRequest) -> Result<ValidatedStart> {
         Some(p) => Some(p.to_string()),
     };
 
-    // Both options run the Elo tournament; the knob is the §7 debate turn
-    // cap: single-turn comparisons versus multi-turn scientific debate.
+    // Both options update Elo after ranking comparisons. Their shared turn
+    // cap also governs candidate-generation debates: direct work is capped at
+    // one turn, while tournament permits multi-turn scientific debate.
     // An explicit cap only makes sense for the multi-turn method, and one
     // turn of "multi-turn debate" would make that label a lie.
     let ranking = req.ranking.as_deref();
@@ -694,7 +699,7 @@ mod tests {
     #[test]
     fn omitted_fields_get_the_documented_defaults() {
         let v = validate(request("why do the measurements disagree")).expect("valid");
-        assert_eq!(v.mode, Mode::Task);
+        assert_eq!(v.mode, Mode::Campaign);
         assert_eq!(v.max_model_calls, 200);
         assert_eq!(v.max_iterations, 10);
         assert_eq!(v.max_acquisitions, 8);

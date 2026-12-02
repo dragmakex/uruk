@@ -224,7 +224,7 @@ cannot quietly skip the check.
 | --- | --- |
 | `GET /api/health` | liveness and version; public, never sets a cookie |
 | `GET /api/runs` | this browser's runs, with goal, state, queue position, and provider wait |
-| `POST /api/runs` | start a run owned by this browser: `{goal, mode?, ranking?, …}`; it is enqueued, not executed at once |
+| `POST /api/runs` | start a campaign owned by this browser: `{goal, ranking?, …}`; it is enqueued, not executed at once |
 | `GET /api/runs/{id}` | run metadata, counts, agents and bounded leading-five overview |
 | `POST /api/runs/{id}/stop` | durable stop request; works on queued and provider-waiting runs too |
 | `GET /api/runs/{id}/events` | SSE stream of snapshots |
@@ -372,12 +372,13 @@ resolved text, it never slices offsets itself (`src/report/citations.rs`).
 `POST /api/runs` accepts the full start configuration
 (`src/web/start.rs` is the authority):
 
-- `mode` (`task` default, `campaign`) and `ranking` (`simple` default,
-  `tournament`). Both ranking options keep the Elo tournament; the
-  stored difference is the §7 debate turn cap, which is what
-  "single-turn comparison" versus "multi-turn scientific debate" means
-  in this engine. `max_debate_turns` (2–10, default 5) therefore only
-  combines with `tournament`.
+- New clients omit `mode`: the default is always `campaign`, with the full
+  feedback loop. The legacy field remains only for existing API callers and
+  task-run records; the current browser contract has no task selection.
+- `ranking` (`simple` default, `tournament`) sets the debate turn cap for
+  candidate generation as well as pairwise ranking. Both options keep the Elo
+  tournament. `simple` caps those debates at one turn; `tournament` allows
+  `max_debate_turns` from 2–10 (default 5).
 - `profile`, `deliverables`, `preferences`, `attributes`, `constraints`:
   the goal record and rubric, as on the CLI.
 - Budgets and bounds: `max_model_calls`, `max_iterations`, and `max_acquisitions`, validated by the API. Runs have no token, tool-execution, elapsed-time, or monetary-cost ceiling. Preview displays the API-resolved model-work budget only.

@@ -37,9 +37,8 @@ beforeEach(() => {
   fetchUploadsMock.mockResolvedValue([]);
 });
 
-/** The payload an untouched form submits: visible defaults, no grants. */
+/** The payload an untouched form submits: visible defaults, no grants or mode selector. */
 const DEFAULT_PAYLOAD = {
-  mode: "campaign",
   ranking: "simple",
   max_model_calls: 200,
   max_iterations: 10,
@@ -74,6 +73,41 @@ describe("RunForm", () => {
   it("has no removed elapsed-time limit control", () => {
     render(<RunForm />);
     expect(screen.queryByLabelText(/Time limit/i)).not.toBeInTheDocument();
+  });
+
+  it("always uses the full campaign loop without offering a mode selector", async () => {
+    startRunMock.mockResolvedValue("run_campaign");
+    const user = userEvent.setup();
+    const { container } = render(<RunForm />);
+
+    expect(screen.queryByRole("group", { name: "Mode" })).not.toBeInTheDocument();
+    expect(container.querySelector('input[name="mode"]')).toBeNull();
+
+    await user.type(screen.getByLabelText("Research goal"), "map the evidence");
+    await user.click(screen.getByRole("button", { name: "Start research" }));
+    expect(startRunMock).toHaveBeenCalledWith({
+      goal: "map the evidence",
+      ...DEFAULT_PAYLOAD,
+    });
+  });
+
+  it("explains that debate depth controls generation and ranking", async () => {
+    const user = userEvent.setup();
+    render(<RunForm />);
+
+    expect(
+      screen.getByRole("group", { name: "Generation & ranking" }),
+    ).toHaveTextContent(
+      "Debate depth applies to candidate generation and pairwise ranking; every comparison updates Elo.",
+    );
+
+    await user.click(screen.getByRole("radio", { name: /^Multi-turn/ }));
+    expect(
+      screen.getByText("Caps both candidate-generation and ranking debates."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Debate turns")).toHaveAccessibleDescription(
+      "Caps both candidate-generation and ranking debates.",
+    );
   });
 
   it("restores retained uploads after a reload", async () => {
@@ -174,7 +208,6 @@ describe("RunForm", () => {
       screen.getByLabelText("Research goal"),
       "compare sorbent regeneration strategies",
     );
-    await user.click(screen.getByRole("radio", { name: /^Task/ }));
     await user.click(screen.getByRole("radio", { name: /^Multi-turn/ }));
 
     const turns = screen.getByLabelText("Debate turns");
@@ -223,7 +256,6 @@ describe("RunForm", () => {
 
     expect(startRunMock).toHaveBeenCalledWith({
       goal: "compare sorbent regeneration strategies",
-      mode: "task",
       ranking: "tournament",
       profile: "materials-science",
       deliverables: ["ranked hypotheses", "evidence table"],

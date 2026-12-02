@@ -452,7 +452,7 @@ Implemented interface:
 ```text
 uruk serve [--bind <addr>] [--project <dir>]   # the only command
 
-POST /api/runs                      # start a run: goal, mode, ranking, rubric, budgets
+POST /api/runs                      # start a campaign: goal, generation/ranking depth, rubric, budgets
 GET  /api/runs                      # this browser's runs
 GET  /api/runs/{id}                 # complete run snapshot
 GET  /api/runs/{id}/events          # live snapshots over SSE

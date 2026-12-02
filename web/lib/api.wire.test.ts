@@ -77,6 +77,40 @@ describe("uploadFile", () => {
 });
 
 describe("deleteUpload", () => {
+  it("explains a rate-limited delete when the proxy sends no JSON", async () => {
+    vi.stubGlobal(
+      "fetch",
+      async (): Promise<Response> =>
+        new Response("<html>rate limited</html>", {
+          status: 429,
+          headers: { "content-type": "text/html" },
+        }),
+    );
+
+    await expect(deleteUpload("upl_1")).rejects.toMatchObject({
+      kind: "rate_limited",
+      message: "Too many requests in a short period. Wait a moment and try again.",
+      status: 429,
+    });
+  });
+
+  it("explains a non-JSON proxy failure without exposing its error page", async () => {
+    vi.stubGlobal(
+      "fetch",
+      async (): Promise<Response> =>
+        new Response("<html>proxy detail must stay private</html>", {
+          status: 502,
+          headers: { "content-type": "text/html" },
+        }),
+    );
+
+    await expect(deleteUpload("upl_1")).rejects.toMatchObject({
+      kind: "unknown",
+      message: "The service could not complete the request. Try again.",
+      status: 502,
+    });
+  });
+
   it("issues a DELETE against the id-scoped route", async () => {
     const seen = stubFetch(200, { ok: true, upload_id: "upl_1" });
     await deleteUpload("upl_1");
@@ -103,7 +137,6 @@ describe("previewRun", () => {
 
     const preview = await previewRun({
       goal: "q",
-      mode: "task",
       ranking: "simple",
     });
 
@@ -120,7 +153,7 @@ describe("previewRun", () => {
 describe("startRun", () => {
   it("never sets dry_run on a real start", async () => {
     const seen = stubFetch(201, { ok: true, run_id: "run_1" });
-    await startRun({ goal: "q", mode: "campaign", ranking: "simple" });
+    await startRun({ goal: "q", ranking: "simple" });
     expect(JSON.parse(String(seen[0]?.body))).not.toHaveProperty("dry_run");
   });
 });

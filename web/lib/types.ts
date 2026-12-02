@@ -471,15 +471,14 @@ export interface ApiErrorBody {
 }
 
 /**
- * Everything `POST /api/runs` accepts (`src/web/start.rs`). Only `goal`,
- * `mode`, and `ranking` are always sent; the rest ride along when the
- * form sets them. There is deliberately no field here for a filesystem
- * path or an execution grant — files travel as owner-bound uploads and
- * the web surface never grants execution.
+ * Everything `POST /api/runs` accepts (`src/web/start.rs`). The form always
+ * sends the goal, ranking depth, and core budgets; other fields are optional.
+ * It has no mode field: new form-started runs use the full campaign loop.
+ * There is deliberately no filesystem path or execution grant — files travel
+ * as owner-bound uploads and the web surface never grants execution.
  */
 export interface StartRunInput {
   goal: string;
-  mode: "task" | "campaign";
   ranking: "simple" | "tournament";
   profile?: string;
   deliverables?: string[];

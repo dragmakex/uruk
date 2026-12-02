@@ -174,6 +174,11 @@ mod configuration {
         .await;
 
         let goal = goal_of(&store, &run_id).await;
+        assert_eq!(
+            goal.mode,
+            Mode::Campaign,
+            "omitting mode selects the full campaign loop"
+        );
         let p = &goal.permissions;
         assert!(!p.network);
         assert!(!p.execute);
