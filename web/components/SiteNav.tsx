@@ -21,6 +21,7 @@ export function SiteNav() {
       <nav className="nav-links" aria-label="Primary">
         <Link href="/runs">Runs</Link>
         <Link href="/library">Library</Link>
+        <Link href="/guide">Guide</Link>
         <Button href="/runs/new" size="xs" className="nav-start">
           Start research
         </Button>
