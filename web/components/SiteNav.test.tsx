@@ -11,6 +11,7 @@ describe("SiteNav", () => {
     expect(home.querySelector("img")).toHaveAttribute("alt", "");
     expect(screen.getByRole("link", { name: "Runs" })).toHaveAttribute("href", "/runs");
     expect(screen.getByRole("link", { name: "Library" })).toHaveAttribute("href", "/library");
+    expect(screen.getByRole("link", { name: "Guide" })).toHaveAttribute("href", "/guide");
     expect(screen.getByRole("link", { name: "Start research" })).toHaveAttribute(
       "href",
       "/runs/new",

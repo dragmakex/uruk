@@ -225,7 +225,7 @@ a {
 
 @media (max-width: 767px) {
   .site-nav {
-    padding: 0 16px;
+    padding: 0 12px;
   }
 
   .wordmark-name {
@@ -233,16 +233,23 @@ a {
   }
 
   .nav-links {
-    gap: 10px;
+    gap: 8px;
   }
 
   .nav-links a {
     font-size: 12px;
+    padding-inline: 2px;
   }
 
   .nav-links a.nav-start {
-    padding-inline: 8px;
+    padding-inline: 6px;
     font-size: 11px;
+  }
+
+  @media (max-width: 479px) {
+    .nav-links a {
+      font-size: 11px;
+    }
   }
 
   .canvas {
@@ -2127,6 +2134,25 @@ summary.item-row::after {
   /* Beats the desktop `min-height: 36px` on this one control. */
   .nav-links a.nav-start {
     min-height: 44px;
+  }
+
+  @media (max-width: 479px) {
+    /* Fit the Guide link while keeping the 44px control targets. */
+    .nav-links {
+      gap: 4px;
+    }
+
+    .nav-links a {
+      padding-inline: 0;
+    }
+
+    .nav-links a.nav-start {
+      padding-inline: 2px;
+    }
+
+    .nav-links .btn {
+      padding-inline: 4px;
+    }
   }
 
   .run-head {

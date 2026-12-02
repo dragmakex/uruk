@@ -39,6 +39,7 @@ const BASE_ROUTES = [
   ["runs", "/runs"],
   ["new-run", "/runs/new"],
   ["library", "/library"],
+  ["guide", "/guide"],
   ["library-search", "/library/search?q=evidence"],
 ];
 
