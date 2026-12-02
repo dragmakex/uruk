@@ -184,6 +184,24 @@ describe("LiveRun", () => {
     reads.mockRestore();
   });
 
+  it("marks shared memory with one decorative brain outline and no new control", () => {
+    render(<LiveRun runId="run_0412aa" initial={initial} />);
+    const memory = screen.getByRole("region", {
+      name: "Shared context memory",
+    });
+
+    const brain = memory.querySelector("svg.memory-brain");
+    expect(brain).not.toBeNull();
+    expect(brain).toHaveAttribute("aria-hidden", "true");
+    expect(brain).toHaveAttribute("focusable", "false");
+    expect(within(memory).queryByRole("button")).not.toBeInTheDocument();
+    expect(
+      within(memory).getByRole("link", {
+        name: "Open source library across your runs",
+      }),
+    ).toHaveAttribute("href", "/library");
+  });
+
   it("keeps bounded-task workers and retrieval in their recorded groups", () => {
     const snapshot = parseRunSnapshot(snapshotFixture());
     snapshot.goal.mode = "task";

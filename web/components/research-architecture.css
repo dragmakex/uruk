@@ -263,10 +263,8 @@
   grid-column: 2;
   position: relative;
   margin-left: 16px;
-  border: var(--hairline) solid var(--line);
-  border-top: 3px double var(--line);
-  background: var(--surface);
-  padding: 18px 20px;
+  border-top: var(--hairline) solid var(--line);
+  padding-top: 18px;
 }
 .research-memory::before {
   content: "↕";
@@ -276,6 +274,15 @@
   font-size: 18px;
   background: var(--bg);
   padding-inline: 4px;
+}
+.research-memory > header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.memory-brain {
+  flex: none;
+  color: var(--fill);
 }
 .research-memory header > p {
   margin-top: 4px;

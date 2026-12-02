@@ -77,6 +77,32 @@ function PlanSummary({ snapshot }: { snapshot: RunSnapshot }) {
   );
 }
 
+function MemoryBrainIcon() {
+  return (
+    <svg
+      className="memory-brain"
+      viewBox="0 0 24 24"
+      width="28"
+      height="28"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M12 5a3 3 0 1 0-5.997.142 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.088A4 4 0 1 0 12 18Z" />
+      <path d="M12 5a3 3 0 1 1 5.997.142 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.088A4 4 0 1 1 12 18Z" />
+      <path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4" />
+      <path d="M12 5v13" />
+      <path d="M6.402 6.5A3 3 0 0 1 6.2 5.4" />
+      <path d="M17.599 6.5a3 3 0 0 0 .2-1.1" />
+      <path d="M6.01 14H4.949M19.051 14h-1.06" />
+    </svg>
+  );
+}
+
 /** Architecture boundaries projected from the existing snapshot; no extra reads. */
 export function ResearchArchitecture({
   snapshot,
@@ -221,6 +247,7 @@ export function ResearchArchitecture({
 
         <section className="research-memory" aria-label="Shared context memory">
           <header>
+            <MemoryBrainIcon />
             <h3>Shared context memory</h3>
           </header>
           <dl className="memory-records">
