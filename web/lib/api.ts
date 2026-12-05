@@ -105,7 +105,18 @@ async function request(
   }
 
   if (!response.ok) {
-    const err = parseApiError(body);
+    const err =
+      response.status === 429 && body === null
+        ? {
+            error: "Too many requests in a short period. Wait a moment and try again.",
+            kind: "rate_limited",
+          }
+        : body === null
+          ? {
+              error: "The service could not complete the request. Try again.",
+              kind: "unknown",
+            }
+          : parseApiError(body);
     throw new ApiFailure(err.error, err.kind, response.status);
   }
   return body;

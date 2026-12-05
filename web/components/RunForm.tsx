@@ -65,15 +65,16 @@ function formatSize(bytes: number): string {
 }
 
 /**
- * The run specification form: the full safe configuration `POST
- * /api/runs` accepts — goal, mode, ranking, rubric guidance, budgets,
+ * The run specification form: the full safe campaign configuration `POST
+ * /api/runs` accepts — goal, generation/ranking depth, rubric guidance, budgets,
  * source URLs, owner-bound file uploads, and the explicit network and
  * literature-search grants. Nothing here can name a server path or grant
  * execution; those capabilities do not exist on the web surface.
  *
- * Both comparison methods feed the Elo tournament. The API retains its
- * legacy values (`simple` and `tournament`), while the interface uses the
- * paper-based names Direct and Multi-turn.
+ * Both comparison methods feed the Elo tournament. Their turn cap also
+ * governs candidate generation when Generation uses a debate. The API
+ * retains its legacy values (`simple` and `tournament`), while the interface
+ * uses the paper-based names Direct and Multi-turn.
  */
 export function RunForm() {
   const router = useRouter();
@@ -96,7 +97,6 @@ export function RunForm() {
   };
 
   const [goal, setGoal] = useState("");
-  const [mode, setMode] = useState<"task" | "campaign">("campaign");
   const [ranking, setRanking] = useState<"simple" | "tournament">("simple");
   const [debateTurns, setDebateTurns] = useState(String(BUDGETS.debateTurns.fallback));
   const [profile, setProfile] = useState("");
@@ -181,7 +181,6 @@ export function RunForm() {
 
     const input: StartRunInput = {
       goal: question,
-      mode,
       ranking,
       max_model_calls: budget.modelCalls as number,
       max_iterations: budget.iterations as number,
@@ -412,44 +411,11 @@ export function RunForm() {
 
       <div className="panel-section">
         <fieldset className="bare-fieldset">
-          <legend className="section-label">Mode</legend>
-          <div className="choice-grid" role="presentation">
-            <label className={`choice${mode === "campaign" ? " is-selected" : ""}`}>
-              <input
-                type="radio"
-                name="mode"
-                value="campaign"
-                checked={mode === "campaign"}
-                onChange={() => setMode("campaign")}
-              />
-              <span className="choice-mark" aria-hidden="true" />
-              <span className="choice-name">Campaign</span>
-              <span className="choice-desc">
-                Iterative discovery loop: generate, review, rank, refine until the
-                budget or the goal is met.
-              </span>
-            </label>
-            <label className={`choice${mode === "task" ? " is-selected" : ""}`}>
-              <input
-                type="radio"
-                name="mode"
-                value="task"
-                checked={mode === "task"}
-                onChange={() => setMode("task")}
-              />
-              <span className="choice-mark" aria-hidden="true" />
-              <span className="choice-name">Task</span>
-              <span className="choice-desc">
-                One pass with only the necessary roles. For bounded questions.
-              </span>
-            </label>
-          </div>
-        </fieldset>
-      </div>
-
-      <div className="panel-section">
-        <fieldset className="bare-fieldset">
-          <legend className="section-label">Ranking</legend>
+          <legend className="section-label">Generation & ranking</legend>
+          <p className="micro">
+            Debate depth applies to candidate generation and pairwise ranking;
+            every comparison updates Elo.
+          </p>
           <div className="choice-grid" role="presentation">
             <label className={`choice${ranking === "simple" ? " is-selected" : ""}`}>
               <input
@@ -462,8 +428,8 @@ export function RunForm() {
               <span className="choice-mark" aria-hidden="true" />
               <span className="choice-name">Direct</span>
               <span className="choice-desc">
-                Single-turn pairwise comparison with an Elo update. Lower compute;
-                runtime varies by research goal.
+                One-turn debates for candidate generation and pairwise ranking.
+                Lower compute; runtime varies by research goal.
               </span>
             </label>
             <label
@@ -479,8 +445,8 @@ export function RunForm() {
               <span className="choice-mark" aria-hidden="true" />
               <span className="choice-name">Multi-turn</span>
               <span className="choice-desc">
-                Pairwise scientific debate up to the turn cap, followed by an Elo
-                update. More compute-intensive; runtime varies by research goal.
+                Candidate generation and pairwise ranking debates can continue up
+                to the turn cap. More compute-intensive; runtime varies by goal.
               </span>
             </label>
           </div>
@@ -496,8 +462,12 @@ export function RunForm() {
                 min={BUDGETS.debateTurns.min}
                 max={BUDGETS.debateTurns.max}
                 value={debateTurns}
+                aria-describedby={`${ids.debateTurns}-hint`}
                 onChange={(e) => setDebateTurns(e.target.value)}
               />
+              <p id={`${ids.debateTurns}-hint`} className="micro">
+                Caps both candidate-generation and ranking debates.
+              </p>
             </div>
           )}
         </fieldset>
