@@ -1,12 +1,15 @@
 import type { Metadata } from "next";
 import { ApiDown } from "@/components/ApiDown";
 import { Button } from "@/components/Button";
-import { ThinkingBubbles } from "@/components/ThinkingBubbles";
+import { ReasoningThread } from "@/components/ReasoningThread";
 import { ApiFailure, fetchTaskReasoning } from "@/lib/api";
 import { identityCookieHeader } from "@/lib/server-identity";
 
 export const metadata: Metadata = { title: "Agent reasoning trace" };
 export const dynamic = "force-dynamic";
+
+/** Traces rendered up front; earlier ones are read when asked for. */
+const PAGE_SIZE = 3;
 
 function ReasoningBackLink({ runId }: { runId: string }) {
   return (
@@ -24,9 +27,10 @@ function ReasoningBackLink({ runId }: { runId: string }) {
 }
 
 /**
- * Verbatim provider-supplied reasoning for one agent task. The page is
- * intentionally fetched on demand: reasoning can be large and should not
- * inflate the live run snapshot or its SSE refreshes.
+ * Verbatim provider-supplied reasoning for one agent task. Reasoning can be
+ * large, so it stays out of the live run snapshot and its SSE refreshes, and
+ * this page renders only the newest few traces: the thread reads earlier
+ * ones a page at a time when the reader asks.
  */
 export default async function TaskReasoningPage({
   params,
@@ -38,7 +42,12 @@ export default async function TaskReasoningPage({
 
   let detail;
   try {
-    detail = await fetchTaskReasoning(id, taskId, cookie);
+    detail = await fetchTaskReasoning(
+      id,
+      taskId,
+      { offset: 0, limit: PAGE_SIZE },
+      { cookie },
+    );
   } catch (error) {
     if (error instanceof ApiFailure && error.kind === "not_found") {
       return (
@@ -81,17 +90,22 @@ export default async function TaskReasoningPage({
         and a provider that omits <code>reasoning_content</code> leaves no trace.
       </aside>
 
-      {detail.reasoning.length === 0 ? (
-        <div className="empty-state">
-          <h2>No provider reasoning recorded</h2>
-          <p>
-            This task may still be waiting for its first model response, or its
-            provider/model may not return an explicit reasoning field.
-          </p>
-        </div>
-      ) : (
-        <ThinkingBubbles role={detail.task.role} traces={detail.reasoning} />
-      )}
+      <ReasoningThread
+        runId={id}
+        taskId={taskId}
+        role={detail.task.role}
+        pageSize={PAGE_SIZE}
+        initial={detail}
+        fallback={
+          <div className="empty-state">
+            <h2>No provider reasoning recorded</h2>
+            <p>
+              This task may still be waiting for its first model response, or its
+              provider/model may not return an explicit reasoning field.
+            </p>
+          </div>
+        }
+      />
     </div>
   );
 }

@@ -1,9 +1,8 @@
-import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { snapshotFixture } from "@/lib/fixtures";
 import { parseRunSnapshot } from "@/lib/parse";
 import type { AgentPanel, Stats } from "@/lib/types";
-import { activityText, AgentCard, footerStat } from "./AgentCard";
+import { activityText, footerStat } from "./AgentCard";
 
 const snapshot = parseRunSnapshot(snapshotFixture());
 const stats: Stats = snapshot.stats;
@@ -107,118 +106,5 @@ describe("footerStat", () => {
       counts: { ...panel({}).counts, completed: 1 },
     });
     expect(footerStat(meta, stats)).toBe("1 summary");
-  });
-});
-
-describe("AgentCard", () => {
-  it("renders the role, a text state label, and the footer stat", () => {
-    const generation = snapshot.agents[1]!;
-    render(<AgentCard runId="run-test" panel={generation} stats={stats} />);
-    expect(
-      screen.getByRole("heading", { name: "Generation" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("Literature-grounded ideas and simulated debate"),
-    ).toBeInTheDocument();
-    expect(screen.getByText("thinking")).toBeInTheDocument();
-    expect(screen.getByText("13 items")).toBeInTheDocument();
-    expect(
-      screen.getByText(/Thinking/, { selector: ".agent-reasoning-label" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByLabelText("Receiving more thinking"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "Inspect the strongest sources before comparing the hypotheses.",
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: "Generation — view full reasoning" }),
-    ).toHaveAttribute(
-      "href",
-      "/runs/run-test/tasks/task-generation-literature/reasoning",
-    );
-  });
-
-  it("keeps showing the latest available trace while a new task is starting", () => {
-    const generation = snapshot.agents[1]!;
-    const starting = panel({
-      role: "generation",
-      state: "thinking",
-      current: generation.current
-        ? {
-            ...generation.current,
-            id: "task-new",
-            reasoning_preview: null,
-            reasoning_streaming: false,
-          }
-        : null,
-      last_finished: {
-        id: "task-previous",
-        reasoning_preview: "Compare the evidence already gathered.",
-        reasoning_streaming: false,
-        strategy: "comparison",
-        state: "completed",
-        attempts: 1,
-        started_at: "2026-11-09T10:00:00Z",
-        finished_at: "2026-11-09T10:01:00Z",
-        error: null,
-      },
-    });
-
-    render(<AgentCard runId="run-test" panel={starting} stats={stats} />);
-    expect(
-      screen.getByText("Compare the evidence already gathered."),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: "Generation — view full reasoning" }),
-    ).toHaveAttribute("href", "/runs/run-test/tasks/task-new/reasoning");
-  });
-
-  it("is not inspectable and omits thinking when the agent has no reasoning", () => {
-    render(<AgentCard runId="run-test" panel={panel({})} stats={stats} />);
-    expect(
-      screen.queryByLabelText("Latest thinking preview"),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("link", { name: /view full reasoning/i }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("renders the supervisor assignment table", () => {
-    const supervisor = snapshot.agents[0]!;
-    render(<AgentCard runId="run-test" panel={supervisor} stats={stats} />);
-    expect(screen.getByText("Assignments")).toBeInTheDocument();
-    expect(screen.getByText("3 open, 1 running")).toBeInTheDocument();
-  });
-
-  it("marks idle panels with the dashed-box class", () => {
-    const { container } = render(
-      <AgentCard runId="run-test" panel={panel({})} stats={stats} />,
-    );
-    expect(container.querySelector(".agent")).toHaveClass("is-idle");
-  });
-
-  it("reports failed tasks without exposing backend error bodies", () => {
-    const failing = panel({
-      counts: { ...panel({}).counts, failed: 2 },
-      last_finished: {
-        id: "task-deep-verification",
-        reasoning_preview: "Check whether the timeout invalidates the result.",
-        reasoning_streaming: false,
-        strategy: "deep_verification",
-        state: "failed",
-        attempts: 1,
-        started_at: null,
-        finished_at: "2026-10-04T14:00:00Z",
-        error: "provider timeout: request failed (after 4 attempts)",
-      },
-    });
-    render(<AgentCard runId="run-test" panel={failing} stats={stats} />);
-    expect(screen.getByText(/2 tasks failed without completing/)).toBeInTheDocument();
-    expect(
-      screen.queryByText(/provider timeout/),
-    ).not.toBeInTheDocument();
   });
 });

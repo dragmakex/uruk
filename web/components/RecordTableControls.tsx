@@ -1,4 +1,5 @@
 import { Button } from "./Button";
+import { disclosureProps } from "./Collapse";
 
 /** Keep every live-run record table bounded to the same readable page size. */
 export const RECORD_PAGE_SIZE = 5;
@@ -21,14 +22,13 @@ export function RecordTableControls({
   onToggle: () => void;
 }) {
   return (
-    <div className="record-table-controls" data-open={open}>
+    <div className="record-table-controls">
       <span className="micro">{summary}</span>
       <Button
         size="xs"
         variant="outline"
         aria-label={`${open ? "Close" : "Open"} ${label}`}
-        aria-expanded={open}
-        aria-controls={controls}
+        {...disclosureProps(controls, open)}
         onClick={onToggle}
       >
         {open ? "Close" : "Open"}

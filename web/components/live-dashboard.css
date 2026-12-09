@@ -32,32 +32,12 @@
   border-bottom: var(--hairline) solid var(--line-soft);
 }
 
-.live-records-heading {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.live-records-heading h2 {
+.live-records-head h2 {
   margin: 0;
   font-size: 16px;
   font-weight: 620;
   letter-spacing: -0.015em;
   color: var(--ink);
-}
-
-.live-mode-chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 9px;
-  border-radius: var(--radius-pill);
-  border: var(--hairline) solid var(--line-soft);
-  background: var(--surface-tint);
-  font-size: 11px;
-  font-weight: 560;
-  color: var(--ink-muted);
-  letter-spacing: 0.01em;
 }
 
 /* Apple Segmented Control */
@@ -191,7 +171,7 @@
     padding: 28px 34px 32px;
   }
 
-  .live-records-heading h2 {
+  .live-records-head h2 {
     font-size: 20px;
   }
 }

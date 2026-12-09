@@ -45,14 +45,29 @@ function overview(id: string, state: string, updatedAt: string) {
   };
 }
 
-function stubRuns(runs: unknown[]) {
-  const fetchRuns = vi.fn(
-    async (): Promise<Response> =>
-      new Response(JSON.stringify({ ok: true, runs }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      }),
-  );
+/**
+ * Stand in for the run listing, newest first. Like the service, it applies
+ * the `state` filter and the page bounds of each read itself.
+ */
+function stubRuns(runs: { state: string }[]) {
+  const fetchRuns = vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+    const query = new URL(String(input), "http://localhost").searchParams;
+    const state = query.get("state");
+    const offset = Number(query.get("offset"));
+    const limit = Number(query.get("limit"));
+    const matching = runs.filter((run) => state === null || run.state === state);
+    const body = {
+      ok: true,
+      runs: matching.slice(offset, offset + limit),
+      total: matching.length,
+      offset,
+      limit,
+    };
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  });
   vi.stubGlobal("fetch", fetchRuns);
   return fetchRuns;
 }
@@ -68,10 +83,10 @@ afterEach(() => {
 
 describe("LandingStage", () => {
   it("follows the newest running run and shows what its stream records", async () => {
-    stubRuns([
+    const fetchRuns = stubRuns([
       overview("run_done", "completed", "2026-12-08T12:00:00Z"),
-      overview("run_old", "running", "2026-12-08T09:00:00Z"),
       overview("run_new", "running", "2026-12-08T11:00:00Z"),
+      overview("run_old", "running", "2026-12-08T09:00:00Z"),
     ]);
     const { container } = render(<LandingStage />);
 
@@ -79,6 +94,10 @@ describe("LandingStage", () => {
       name: "Live Question of run_new",
     });
     expect(live).toHaveAttribute("href", "/runs/run_new");
+    // It asks for the one run it follows, not for every run.
+    expect(fetchRuns.mock.calls.map(([url]) => String(url))).toEqual([
+      "/api/runs?offset=0&limit=1&state=running",
+    ]);
     expect(FakeEventSource.instances.map((source) => source.url)).toEqual([
       "/api/runs/run_new/events",
     ]);

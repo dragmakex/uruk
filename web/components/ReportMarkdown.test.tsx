@@ -59,5 +59,6 @@ describe("ReportMarkdown", () => {
       "rel",
       "noreferrer noopener",
     );
+    expect(screen.getByRole("link", { name: "safe" })).toHaveAttribute("target", "_blank");
   });
 });

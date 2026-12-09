@@ -10,14 +10,13 @@ import {
   isTerminal,
   pausedNote,
   queuedNote,
-  rankingMethod,
-  roundLabel,
   stateLabel,
 } from "@/lib/format";
 import { useRunStream, type StreamStatus } from "@/lib/sse";
 import type { RunSnapshot } from "@/lib/types";
 import { moveSentence, type WorkMove } from "@/lib/handoff";
 import { roleLabel } from "@/lib/roles";
+import { Collapse } from "./Collapse";
 import { DecisionLedger } from "./DecisionLedger";
 import { RankingList } from "./RankingList";
 import { RankedOverview } from "./RankedOverview";
@@ -185,8 +184,6 @@ export function LiveRun({
   const terminal = isTerminal(run.state);
   const onQueue = run.queue_position !== null;
   const note = connectionNote(stream.status);
-  const method = rankingMethod(goal.budget.max_debate_turns);
-  const modeLabel = goal.mode === "task" ? "Bounded task" : "Research tournament";
 
   const tabs: Array<{ id: RecordTab; label: string; count: number }> = [
     { id: "matches", label: "Matches", count: stats.matches },
@@ -200,15 +197,11 @@ export function LiveRun({
         <h1 className="run-head-question" title={goal.question}>
           {goal.question}
         </h1>
+        {note !== null && <span className="conn-note">{note}</span>}
         <div className="run-head-facts">
-          <span className="micro-ink">{method}</span>
-          <span className="micro-ink">
-            {roundLabel(run.state, run.iterations, goal.budget.max_iterations)}
-          </span>
           <span className="micro-ink" aria-label="elapsed time" suppressHydrationWarning>
             {elapsed !== null ? formatClock(elapsed) : "--:--"}
           </span>
-          {note !== null && <span className="conn-note">{note}</span>}
           {!terminal && (
             <Button
               variant="outline"
@@ -229,17 +222,14 @@ export function LiveRun({
         </p>
 
         {stopError !== null && (
-          <div className="error-box" role="alert" style={{ marginBottom: 24 }}>
+          <div className="error-box run-notice" role="alert">
             <h2>Failed</h2>
             <p>{stopError}</p>
           </div>
         )}
 
         {terminal && (
-          <div
-            className="empty-state"
-            style={{ marginBottom: 28, maxWidth: "none" }}
-          >
+          <div className="empty-state run-notice">
             <h2>
               {stateLabel(run.state).replace(/^./, (letter) =>
                 letter.toUpperCase(),
@@ -259,7 +249,7 @@ export function LiveRun({
                 Human report
               </Button>
               <Button
-                href={`/api/runs/${encodeURIComponent(run.id)}/report.json`}
+                href={`/runs/${encodeURIComponent(run.id)}/report/agent`}
                 variant="outline"
                 size="cta"
               >
@@ -271,10 +261,9 @@ export function LiveRun({
 
         {run.queue_position !== null && (
           <div
-            className="empty-state"
+            className="empty-state run-notice"
             role="status"
             aria-label="Queued"
-            style={{ marginBottom: 28, maxWidth: "none" }}
           >
             <h2>Queued</h2>
             <p>
@@ -287,10 +276,9 @@ export function LiveRun({
 
         {!onQueue && !terminal && run.provider_wait !== null && (
           <div
-            className="empty-state"
+            className="empty-state run-notice"
             role="status"
             aria-label="Paused"
-            style={{ marginBottom: 24, maxWidth: "none" }}
           >
             <h2>Queued</h2>
             <p>{pausedNote()} Stop remains available.</p>
@@ -314,17 +302,14 @@ export function LiveRun({
               <RankedOverview snapshot={snapshot} />
             </div>
 
-            {/* 3. Unified Apple HIG segmented workspace for Matches, Candidates & Decisions */}
+            {/* 3. Segmented workspace for Matches, Candidates & Decisions */}
             <section
               id="run-records"
               className="live-records-shell"
               aria-label="Run records"
             >
               <div className="live-records-head">
-                <div className="live-records-heading">
-                  <h2>Tournament &amp; records</h2>
-                  <span className="live-mode-chip">{modeLabel}</span>
-                </div>
+                <h2>Tournament &amp; records</h2>
 
                 <div
                   className="live-segmented"
@@ -355,47 +340,51 @@ export function LiveRun({
                 </div>
               </div>
 
-              <div
-                id="panel-matches"
-                role="tabpanel"
-                aria-labelledby="tab-matches"
-                className="live-records-panel"
-                hidden={activeTab !== "matches"}
-              >
-                <TournamentFeed
-                  key={run.id}
-                  runId={run.id}
-                  matchCount={stats.matches}
-                />
-              </div>
+              {/* The panels share one cell, so a tab change cross-fades
+                  and the shell eases to the new panel's height. */}
+              <div className="collapse-stack">
+                <Collapse
+                  id="panel-matches"
+                  role="tabpanel"
+                  aria-labelledby="tab-matches"
+                  className="live-records-panel"
+                  open={activeTab === "matches"}
+                >
+                  <TournamentFeed
+                    key={run.id}
+                    runId={run.id}
+                    matchCount={stats.matches}
+                  />
+                </Collapse>
 
-              <div
-                id="panel-candidates"
-                role="tabpanel"
-                aria-labelledby="tab-candidates"
-                className="live-records-panel"
-                hidden={activeTab !== "candidates"}
-              >
-                <RankingList
-                  key={runId}
-                  runId={runId}
-                  itemCount={stats.items}
-                  revision={`${run.updated_at}:${snapshot.plan?.revision ?? "none"}:${stats.items}:${stats.matches}:${stats.reviews}:${stats.decisions}`}
-                />
-              </div>
+                <Collapse
+                  id="panel-candidates"
+                  role="tabpanel"
+                  aria-labelledby="tab-candidates"
+                  className="live-records-panel"
+                  open={activeTab === "candidates"}
+                >
+                  <RankingList
+                    key={runId}
+                    runId={runId}
+                    itemCount={stats.items}
+                    revision={`${run.updated_at}:${snapshot.plan?.revision ?? "none"}:${stats.items}:${stats.matches}:${stats.reviews}:${stats.decisions}`}
+                  />
+                </Collapse>
 
-              <div
-                id="panel-decisions"
-                role="tabpanel"
-                aria-labelledby="tab-decisions"
-                className="live-records-panel"
-                hidden={activeTab !== "decisions"}
-              >
-                <DecisionLedger
-                  key={runId}
-                  runId={runId}
-                  decisionCount={stats.decisions}
-                />
+                <Collapse
+                  id="panel-decisions"
+                  role="tabpanel"
+                  aria-labelledby="tab-decisions"
+                  className="live-records-panel"
+                  open={activeTab === "decisions"}
+                >
+                  <DecisionLedger
+                    key={runId}
+                    runId={runId}
+                    decisionCount={stats.decisions}
+                  />
+                </Collapse>
               </div>
             </section>
           </div>

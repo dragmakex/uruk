@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fetchCandidates } from "@/lib/api";
+import { Button } from "./Button";
 import { CandidateHistory } from "./CandidateHistory";
+import { Collapse, disclosureProps } from "./Collapse";
 import type { ItemCard } from "@/lib/types";
 import { formatElo } from "@/lib/format";
 import { moveGlyph, orderOf, rankMovement, type RankMove } from "@/lib/ranking";
@@ -71,11 +73,17 @@ export function RankingRows({
   items: ItemCard[];
   pageStart?: number;
 }) {
+  const list = useRef<HTMLOListElement | null>(null);
   const rows = useRef(new Map<string, HTMLElement>());
+  /** Candidates whose history is open now. */
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   /** Candidates whose history has been asked for at least once. */
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
-  const [disclosureRevision, setDisclosureRevision] = useState(0);
-  const disclosureChanged = useRef(false);
+  /** Histories still opening or closing: the board's height is in motion. */
+  const moving = useRef(new Set<string>());
+  /** Bumped when a history comes to rest, so the rows are measured again. */
+  const [settled, setSettled] = useState(0);
+  const justSettled = useRef(false);
   const tops = useRef(new Map<string, number>());
   const previousOrder = useRef<string[] | null>(null);
   const [movement, setMovement] = useState<Map<string, RankMove>>(
@@ -102,19 +110,18 @@ export function RankingRows({
   // the browser already computed.
   useLayoutEffect(() => {
     const next = new Map<string, number>();
-    const historyOpen = Array.from(rows.current.values()).some(
-      (row) => row.closest("details")?.open,
-    );
-    const suppressMotion = disclosureChanged.current || historyOpen;
+    // Expanding or collapsing a history changes the board's height. Do not
+    // mix that disclosure reflow with rank motion.
+    const suppressMotion =
+      justSettled.current || expanded.size > 0 || moving.current.size > 0;
+    // Places are measured against the board itself, so neither scrolling
+    // nor anything arriving above it reads as a rank change.
+    const origin = list.current?.getBoundingClientRect().top ?? 0;
     for (const [id, el] of rows.current) {
-      // Document coordinates stay stable while the reader scrolls. Viewport
-      // coordinates made an SSE refresh look like a rank change after scroll.
-      const top = el.getBoundingClientRect().top + window.scrollY;
+      const top = el.getBoundingClientRect().top - origin;
       next.set(id, top);
       const was = tops.current.get(id);
       if (was === undefined || Math.abs(was - top) < 1) continue;
-      // Expanding or collapsing a history changes the board's height. Do not
-      // mix that disclosure reflow with rank motion.
       if (suppressMotion) continue;
       if (reducedMotion() || typeof el.animate !== "function") continue;
       el.animate(
@@ -123,8 +130,18 @@ export function RankingRows({
       );
     }
     tops.current = next;
-    disclosureChanged.current = false;
-  }, [disclosureRevision, placed]);
+    justSettled.current = false;
+  }, [expanded, settled, placed]);
+
+  function toggle(id: string) {
+    moving.current.add(id);
+    setExpanded((before) => {
+      const next = new Set(before);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+    setOpened((before) => (before.has(id) ? before : new Set(before).add(id)));
+  }
 
   if (items.length === 0) {
     return (
@@ -135,74 +152,108 @@ export function RankingRows({
   }
 
   return (
-    <ol id="candidate-list" className="candidate-rows record-table-body">
+    <ol
+      id="candidate-list"
+      ref={list}
+      className="candidate-rows record-table-body"
+    >
       {items.map((item, index) => {
         const recorded = movement.get(item.id);
         // An ID absent from the previous page may be an older candidate
         // crossing its boundary, not a new candidate on the full board.
         const move = recorded?.kind === "new" ? null : moveGlyph(recorded);
+        const historyId = `candidate-history-${item.id}`;
+        const isOpen = expanded.has(item.id);
         return (
           <li key={item.id} className="item-entry">
-            <details
-              className="row-history"
-              onToggle={(event) => {
-                const isOpen = event.currentTarget.open;
-                disclosureChanged.current = true;
-                setDisclosureRevision((revision) => revision + 1);
-                if (isOpen) {
-                  setOpened((prev) =>
-                    prev.has(item.id) ? prev : new Set(prev).add(item.id),
-                  );
+            {/* The whole row answers a pointer; the button is the control
+                keyboards and screen readers use. */}
+            <div
+              className="item-row"
+              ref={(el) => {
+                if (el) rows.current.set(item.id, el);
+                else rows.current.delete(item.id);
+              }}
+              onClick={(event) => {
+                if (
+                  event.target instanceof Element &&
+                  event.target.closest(".btn") === null
+                ) {
+                  toggle(item.id);
                 }
               }}
             >
-              <summary
-                className="item-row"
-                ref={(el) => {
-                  if (el) rows.current.set(item.id, el);
-                  else rows.current.delete(item.id);
-                }}
-              >
-                <div className="item-main">
-                  <span className="item-title">
-                    {pageStart + index + 1}. {item.title}
-                  </span>
-                  <p className="item-meta micro">
-                    {item.kind}
-                    {item.disposition !== "active"
-                      ? `, ${item.disposition}`
-                      : ""}
-                    {item.review_count > 0
-                      ? `, ${item.review_count} review${item.review_count === 1 ? "" : "s"}`
-                      : ", unreviewed"}
-                  </p>
-                </div>
-                <div className="item-rating">
-                  {item.rating !== null ? (
-                    <>
-                      <span className="micro-ink">
-                        elo {formatElo(item.rating)}, {item.matches_played}{" "}
-                        {item.matches_played === 1 ? "match" : "matches"}
-                      </span>
-                      {item.stale_rating && (
-                        <span className="micro stale-flag"> STALE</span>
-                      )}
-                    </>
-                  ) : (
-                    <span className="micro">unrated</span>
-                  )}
-                  {move !== null && (
-                    <span className={`rank-move is-${move.kind}`}>
-                      <span aria-hidden="true">{move.mark}</span>
-                      <span className="visually-hidden"> {move.label}</span>
+              <div className="item-main">
+                <span className="item-title">
+                  {pageStart + index + 1}. {item.title}
+                </span>
+                <p className="item-meta micro">
+                  {item.kind}
+                  {item.disposition !== "active" ? `, ${item.disposition}` : ""}
+                  {item.review_count > 0
+                    ? `, ${item.review_count} review${item.review_count === 1 ? "" : "s"}`
+                    : ", unreviewed"}
+                </p>
+              </div>
+              <div className="item-rating">
+                {item.rating !== null ? (
+                  <>
+                    <span className="micro-ink">
+                      elo {formatElo(item.rating)}, {item.matches_played}{" "}
+                      {item.matches_played === 1 ? "match" : "matches"}
                     </span>
-                  )}
-                </div>
-              </summary>
+                    {item.stale_rating && (
+                      <span className="micro stale-flag"> STALE</span>
+                    )}
+                  </>
+                ) : (
+                  <span className="micro">unrated</span>
+                )}
+                {move !== null && (
+                  <span className={`rank-move is-${move.kind}`}>
+                    <span aria-hidden="true">{move.mark}</span>
+                    <span className="visually-hidden"> {move.label}</span>
+                  </span>
+                )}
+              </div>
+              <Button
+                size="xs"
+                variant="outline"
+                className="item-history-toggle"
+                aria-label={`Matches for ${item.title}`}
+                {...disclosureProps(historyId, isOpen)}
+                onClick={() => toggle(item.id)}
+              >
+                <span>Matches</span>
+                <svg
+                  className="item-history-chevron"
+                  width="10"
+                  height="10"
+                  viewBox="0 0 10 10"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M3.5 1.5 7 5 3.5 8.5" />
+                </svg>
+              </Button>
+            </div>
+            <Collapse
+              id={historyId}
+              open={isOpen}
+              onSettled={() => {
+                moving.current.delete(item.id);
+                justSettled.current = true;
+                setSettled((count) => count + 1);
+              }}
+            >
               {opened.has(item.id) && (
                 <CandidateHistory runId={runId} itemId={item.id} />
               )}
-            </details>
+            </Collapse>
           </li>
         );
       })}

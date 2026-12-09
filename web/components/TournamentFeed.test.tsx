@@ -180,7 +180,10 @@ describe("TournamentFeed", () => {
     expect(toggle.textContent).toBe("Close");
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     await user.click(toggle);
-    expect(screen.queryByRole("list", { name: "Match log" })).toBeNull();
+    // The log eases shut, then leaves the accessibility tree.
+    await waitFor(() =>
+      expect(screen.queryByRole("list", { name: "Match log" })).toBeNull(),
+    );
     expect(screen.getByRole("button", { name: "Open match log" }).textContent).toBe("Open");
 
     await user.click(screen.getByRole("button", { name: "Open match log" }));

@@ -2,13 +2,17 @@ import { Button } from "@/components/Button";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ApiDown } from "@/components/ApiDown";
+import { PageLinks, readPage, requestedPage } from "@/components/PageLinks";
 import { ApiFailure, fetchRuns } from "@/lib/api";
 import { queueNote, shortRunId, stateLabel } from "@/lib/format";
 import { identityCookieHeader } from "@/lib/server-identity";
-import type { RunOverview } from "@/lib/types";
+import type { RunOverview, RunPage } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Runs" };
 export const dynamic = "force-dynamic";
+
+/** Runs shown per page, newest first; each page is its own URL. */
+const PAGE_SIZE = 10;
 
 /** A card's status line is deliberately concise. */
 function cardState(run: RunOverview): string {
@@ -54,10 +58,19 @@ function RunCard({ run }: { run: RunOverview }) {
   );
 }
 
-export default async function RunsPage() {
-  let runs: RunOverview[];
+export default async function RunsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string | string[] }>;
+}) {
+  const params = await searchParams;
+
+  let listing: { page: number; totalPages: number; data: RunPage };
   try {
-    runs = await fetchRuns(await identityCookieHeader());
+    const cookie = await identityCookieHeader();
+    listing = await readPage(requestedPage(params.page), PAGE_SIZE, (page) =>
+      fetchRuns(page, cookie),
+    );
   } catch (e) {
     const detail =
       e instanceof ApiFailure ? `kind: ${e.kind}` : "unexpected failure";
@@ -70,13 +83,19 @@ export default async function RunsPage() {
       </div>
     );
   }
+  const { runs, total } = listing.data;
 
   return (
     <div className="canvas canvas-narrow">
       <div className="page-head">
         <h1>Runs</h1>
+        {total > 0 && (
+          <span className="micro">
+            {total} run{total === 1 ? "" : "s"}, newest first
+          </span>
+        )}
       </div>
-      {runs.length === 0 ? (
+      {total === 0 ? (
         <div className="empty-state">
           <h2>No runs in this browser yet</h2>
           <p>
@@ -96,6 +115,12 @@ export default async function RunsPage() {
               <RunCard key={run.id} run={run} />
             ))}
           </div>
+          <PageLinks
+            label="runs"
+            page={listing.page}
+            totalPages={listing.totalPages}
+            hrefFor={(page) => (page === 1 ? "/runs" : `/runs?page=${page}`)}
+          />
           <p className="micro" style={{ marginTop: 12 }}>
             Runs started in this browser. Access rests on an anonymous
             cookie: clearing site data loses it, and other browsers cannot

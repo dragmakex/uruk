@@ -18,16 +18,16 @@ import {
   parseDecisionLedger,
   parseCandidateHistory,
   parseCandidatePage,
-  parseCitations,
+  parseCitationPage,
   parseLibraryPassageHits,
   parsePassagePage,
   parseReport,
-  parseRunOverviews,
+  parseRunPage,
   parseRunPreview,
   parseRunSnapshot,
   parseSourceDetail,
   parseSourcePassageHits,
-  parseSources,
+  parseSourcePage,
   parseStartedRun,
   parseTaskReasoning,
   parseTournamentFeed,
@@ -37,19 +37,20 @@ import {
 import type {
   CandidateHistory,
   CandidatePage,
-  CitationView,
+  CitationPage,
   DecisionLedger,
   LibraryFilter,
   LibraryPassageHit,
   PassagePage,
   PageRequest,
   ReportView,
-  RunOverview,
+  RunPage,
   RunPreview,
   RunSnapshot,
   SourceDetail,
   SourcePassageHit,
-  SourceView,
+  RunsRequest,
+  SourcePage,
   StartRunInput,
   TaskReasoning,
   TournamentFeed,
@@ -111,8 +112,18 @@ async function request(
   return body;
 }
 
-export async function fetchRuns(cookie?: string): Promise<RunOverview[]> {
-  return parseRunOverviews(await request("/api/runs", undefined, cookie));
+/** One page of this browser's runs, newest first. */
+export async function fetchRuns(
+  page: RunsRequest,
+  cookie?: string,
+): Promise<RunPage> {
+  return parseRunPage(
+    await request(
+      `/api/runs${pageQuery(page, { state: page.state })}`,
+      undefined,
+      cookie,
+    ),
+  );
 }
 
 export async function fetchSnapshot(
@@ -128,16 +139,22 @@ export async function fetchSnapshot(
   return parseRunSnapshot(envelope.snapshot);
 }
 
+/**
+ * One page of a task's provider reasoning, newest reply first. Reasoning
+ * can be large, so a reader asks for the newest page and walks back from
+ * there instead of reading every trace at once.
+ */
 export async function fetchTaskReasoning(
   runId: string,
   taskId: string,
-  cookie?: string,
+  page: PageRequest,
+  options?: { signal?: AbortSignal; cookie?: string },
 ): Promise<TaskReasoning> {
   return parseTaskReasoning(
     await request(
-      `/api/runs/${encodeURIComponent(runId)}/tasks/${encodeURIComponent(taskId)}/reasoning`,
-      undefined,
-      cookie,
+      `/api/runs/${encodeURIComponent(runId)}/tasks/${encodeURIComponent(taskId)}/reasoning${pageQuery(page)}`,
+      { signal: options?.signal },
+      options?.cookie,
     ),
   );
 }
@@ -176,11 +193,16 @@ export async function fetchDecisions(
   return parseDecisionLedger(envelope.ledger);
 }
 
-function pageQuery(page: PageRequest): string {
+/** The explicit bounds every list read sends, then any set filters. */
+function pageQuery(
+  page: PageRequest,
+  filters?: Record<string, string | undefined>,
+): string {
   return queryString({
     offset: String(page.offset),
     limit: String(page.limit),
     through: page.through === undefined ? undefined : String(page.through),
+    ...filters,
   });
 }
 
@@ -198,20 +220,20 @@ export async function fetchCandidates(
 }
 
 /**
- * One candidate's recorded matches, newest first. A candidate with no
- * matches answers with an empty list — that is a fact about the board, not
- * a failed read — while a candidate the run does not have answers 404 and
- * throws.
+ * One page of a candidate's recorded matches, newest first, with the tally
+ * of all of them. A candidate with no matches answers with an empty page —
+ * that is a fact about the board, not a failed read — while a candidate the
+ * run does not have answers 404 and throws.
  */
 export async function fetchCandidateHistory(
   runId: string,
   itemId: string,
-  cookie?: string,
+  page: PageRequest,
+  signal?: AbortSignal,
 ): Promise<CandidateHistory> {
   const body = await request(
-    `/api/runs/${encodeURIComponent(runId)}/items/${encodeURIComponent(itemId)}/matches`,
-    undefined,
-    cookie,
+    `/api/runs/${encodeURIComponent(runId)}/items/${encodeURIComponent(itemId)}/matches${pageQuery(page)}`,
+    { signal },
   );
   const envelope = body as { history?: unknown };
   return parseCandidateHistory(envelope.history);
@@ -226,12 +248,32 @@ export async function fetchReport(
   );
 }
 
-export async function fetchRunSources(
+/**
+ * The run's structured agent report, exactly as the service serves it. The
+ * body is returned unvalidated: its consumer owns the shape it reads.
+ */
+export async function fetchAgentReport(
   runId: string,
   cookie?: string,
-): Promise<SourceView[]> {
-  return parseSources(
-    await request(`/api/runs/${encodeURIComponent(runId)}/sources`, undefined, cookie),
+): Promise<unknown> {
+  return request(
+    `/api/runs/${encodeURIComponent(runId)}/report.json`,
+    undefined,
+    cookie,
+  );
+}
+
+export async function fetchRunSources(
+  runId: string,
+  page: PageRequest,
+  cookie?: string,
+): Promise<SourcePage> {
+  return parseSourcePage(
+    await request(
+      `/api/runs/${encodeURIComponent(runId)}/sources${pageQuery(page)}`,
+      undefined,
+      cookie,
+    ),
   );
 }
 
@@ -245,16 +287,23 @@ function queryString(params: Record<string, string | undefined>): string {
   return qs === "" ? "" : `?${qs}`;
 }
 
+/** One page of the sources across this browser's runs, filtered by the API. */
 export async function fetchLibrary(
-  cookie?: string,
+  page: PageRequest,
   filter?: LibraryFilter,
-): Promise<SourceView[]> {
-  const qs = queryString({
-    access: filter?.access,
-    origin: filter?.origin,
-    q: filter?.q,
-  });
-  return parseSources(await request(`/api/library${qs}`, undefined, cookie));
+  cookie?: string,
+): Promise<SourcePage> {
+  return parseSourcePage(
+    await request(
+      `/api/library${pageQuery(page, {
+        access: filter?.access,
+        origin: filter?.origin,
+        q: filter?.q,
+      })}`,
+      undefined,
+      cookie,
+    ),
+  );
 }
 
 export async function searchLibraryPassages(
@@ -312,11 +361,12 @@ export async function searchSourcePassages(
 
 export async function fetchCitations(
   runId: string,
+  page: PageRequest,
   cookie?: string,
-): Promise<CitationView[]> {
-  return parseCitations(
+): Promise<CitationPage> {
+  return parseCitationPage(
     await request(
-      `/api/runs/${encodeURIComponent(runId)}/citations`,
+      `/api/runs/${encodeURIComponent(runId)}/citations${pageQuery(page)}`,
       undefined,
       cookie,
     ),

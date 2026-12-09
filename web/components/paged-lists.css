@@ -1,0 +1,29 @@
+/* Paged lists: the page being replaced stays in place, dimmed, until the
+   next one has been read, so nothing jumps while a page turns. */
+
+.history-rows {
+  transition: opacity 220ms var(--ease-spring);
+}
+
+.history-rows[aria-busy="true"] {
+  opacity: 0.5;
+  transition: opacity 180ms ease-in;
+}
+
+.history-retry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .history-rows,
+  .history-rows[aria-busy="true"] {
+    transition: none;
+  }
+}
+
+.history > .history-retry {
+  margin-top: 12px;
+}

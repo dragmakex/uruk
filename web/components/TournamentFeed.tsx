@@ -65,21 +65,13 @@ function SideRow({
  * marks follow the verdict, so `W` always sits on the candidate that won
  * even though the API's `first`/`second` are presentation positions.
  */
-function MatchCard({
-  match,
-  index,
-  fresh,
-}: {
-  match: TournamentMatch;
-  index: number;
-  fresh: boolean;
-}) {
+function MatchCard({ match, index }: { match: TournamentMatch; index: number }) {
   const winner = verdictSide(match.outcome);
   const markFor = (position: "first" | "second"): "won" | "lost" | "level" =>
     winner === null ? "level" : winner === position ? "won" : "lost";
 
   return (
-    <li className="match-card" data-fresh={fresh ? "true" : undefined}>
+    <li className="match-card">
       <div className="match-head">
         <span className="micro-ink">M{String(index).padStart(2, "0")}</span>
         <span className="micro">{METHOD_LABEL[match.method]}</span>
@@ -150,13 +142,12 @@ export function TournamentFeed({
             candidates are ready to face each other.
           </p>
         ) : (
-          <ol id="match-log-list" className="match-log" aria-label="Match log">
+          <ol id="match-log-list" className="match-log record-table-body" aria-label="Match log">
             {feed.matches.map((match, index) => (
               <MatchCard
                 key={match.id}
                 match={match}
                 index={feed.total - feed.offset - index}
-                fresh={false}
               />
             ))}
           </ol>

@@ -378,291 +378,299 @@ export function RunForm() {
   ];
 
   return (
-    <form className="panel" onSubmit={onSubmit} noValidate>
-      <div className="panel-head">
-        <h1 className="panel-title">Run specification</h1>
-        <span className="micro">new</span>
-      </div>
-
-      <div className="panel-section">
-        <label className="section-label" htmlFor={ids.goal}>
-          Research goal
-        </label>
-        <textarea
-          id={ids.goal}
-          className="goal-input"
-          name="goal"
-          value={goal}
-          onChange={(e) => setGoal(e.target.value)}
-          placeholder="Question, system, constraints, what would count as an answer."
-          maxLength={MAX_GOAL_CHARS + 1}
-          aria-invalid={goalInvalid}
-          aria-describedby={goalInvalid ? ids.formError : undefined}
-        />
-      </div>
-
-      <div className="panel-section">
-        <fieldset className="bare-fieldset">
-          <legend className="section-label">Mode</legend>
-          <div className="choice-grid" role="presentation">
-            <label className={`choice${mode === "campaign" ? " is-selected" : ""}`}>
-              <input
-                type="radio"
-                name="mode"
-                value="campaign"
-                checked={mode === "campaign"}
-                onChange={() => setMode("campaign")}
-              />
-              <span className="choice-mark" aria-hidden="true" />
-              <span className="choice-name">Campaign</span>
-              <span className="choice-desc">
-                Iterative discovery loop: generate, review, rank, refine until the
-                budget or the goal is met.
-              </span>
-            </label>
-            <label className={`choice${mode === "task" ? " is-selected" : ""}`}>
-              <input
-                type="radio"
-                name="mode"
-                value="task"
-                checked={mode === "task"}
-                onChange={() => setMode("task")}
-              />
-              <span className="choice-mark" aria-hidden="true" />
-              <span className="choice-name">Task</span>
-              <span className="choice-desc">
-                One pass with only the necessary roles. For bounded questions.
-              </span>
-            </label>
-          </div>
-        </fieldset>
-      </div>
-
-      <div className="panel-section">
-        <fieldset className="bare-fieldset">
-          <legend className="section-label">Ranking</legend>
-          <div className="choice-grid" role="presentation">
-            <label className={`choice${ranking === "simple" ? " is-selected" : ""}`}>
-              <input
-                type="radio"
-                name="ranking"
-                value="simple"
-                checked={ranking === "simple"}
-                onChange={() => setRanking("simple")}
-              />
-              <span className="choice-mark" aria-hidden="true" />
-              <span className="choice-name">Direct</span>
-              <span className="choice-desc">
-                Single-turn pairwise comparison with an Elo update. Lower compute;
-                runtime varies by research goal.
-              </span>
-            </label>
-            <label
-              className={`choice${ranking === "tournament" ? " is-selected" : ""}`}
-            >
-              <input
-                type="radio"
-                name="ranking"
-                value="tournament"
-                checked={ranking === "tournament"}
-                onChange={() => setRanking("tournament")}
-              />
-              <span className="choice-mark" aria-hidden="true" />
-              <span className="choice-name">Multi-turn</span>
-              <span className="choice-desc">
-                Pairwise scientific debate up to the turn cap, followed by an Elo
-                update. More compute-intensive; runtime varies by research goal.
-              </span>
-            </label>
-          </div>
-          {ranking === "tournament" && (
-            <div className="num-field debate-turns">
-              <label className="micro" htmlFor={ids.debateTurns}>
-                Debate turns
-              </label>
-              <input
-                id={ids.debateTurns}
-                className="num-input"
-                type="number"
-                min={BUDGETS.debateTurns.min}
-                max={BUDGETS.debateTurns.max}
-                value={debateTurns}
-                onChange={(e) => setDebateTurns(e.target.value)}
-              />
-            </div>
-          )}
-        </fieldset>
-      </div>
-
-      <div className="panel-section">
-        <span className="section-label">Guidance</span>
-        <div className="field-stack">
-          <div className="num-field">
-            <label className="micro" htmlFor={ids.profile}>
-              Domain profile
-            </label>
-            <input
-              id={ids.profile}
-              className="text-input"
-              type="text"
-              value={profile}
-              onChange={(e) => setProfile(e.target.value)}
-              placeholder="e.g. materials-science"
-            />
-          </div>
-          {guidanceFields.map((field) => (
-            <div className="num-field" key={field.id}>
-              <label className="micro" htmlFor={field.id}>
-                {field.label}
-              </label>
-              <textarea
-                id={field.id}
-                className="list-input"
-                value={field.value}
-                onChange={(e) => field.set(e.target.value)}
-                placeholder={field.hint}
-                rows={2}
-              />
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="panel-section">
-        <span className="section-label">Budget</span>
-        <div className="num-grid">
-          {budgetFields.map((field) => (
-            <div className="num-field" key={field.id}>
-              <label className="micro" htmlFor={field.id}>
-                {field.spec.label}
-              </label>
-              <input
-                id={field.id}
-                className="num-input"
-                type="number"
-                min={field.spec.min}
-                max={field.spec.max}
-                value={field.value}
-                onChange={(e) => field.set(e.target.value)}
-              />
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="panel-section">
-        <span className="section-label">Sources</span>
-        <div className="field-stack">
-          <div className="num-field">
-            <label className="micro" htmlFor={ids.urls}>
-              Source URLs
+    <form
+      className="panel spec-form"
+      aria-label="Run specification"
+      onSubmit={onSubmit}
+      noValidate
+    >
+      {/* Two columns on wide screens, so the sheet fills the page column
+          without stretching any one field past a readable measure. */}
+      <div className="spec-columns">
+        <div className="spec-column">
+          <div className="panel-section">
+            <label className="section-label" htmlFor={ids.goal}>
+              Research goal
             </label>
             <textarea
-              id={ids.urls}
-              className="list-input"
-              value={urls}
-              onChange={(e) => setUrls(e.target.value)}
-              placeholder="https:// links to read, one per line. Needs the network grant."
-              rows={2}
+              id={ids.goal}
+              className="goal-input"
+              name="goal"
+              value={goal}
+              onChange={(e) => setGoal(e.target.value)}
+              placeholder="Question, system, constraints, what would count as an answer."
+              maxLength={MAX_GOAL_CHARS + 1}
+              aria-invalid={goalInvalid}
+              aria-describedby={goalInvalid ? ids.formError : undefined}
             />
           </div>
-          <div className="num-field">
-            <label className="micro" htmlFor={ids.attach}>
-              Attach a file
-            </label>
-            <input
-              id={ids.attach}
-              type="file"
-              accept={UPLOAD_ACCEPT}
-              multiple
-              disabled={uploading || busy !== null}
-              onChange={onAttach}
-            />
-            <p className="micro">Text-extractable files up to 16 MB each.</p>
-          </div>
-          {uploads.length > 0 && (
-            <ul className="upload-list">
-              {uploads.map(({ upload, included }) => (
-                <li className="upload-row" key={upload.id}>
-                  <input
-                    type="checkbox"
-                    checked={included}
-                    onChange={() => toggleInclude(upload.id)}
-                    aria-label={`Include ${upload.file_name}`}
-                  />
-                  <span className="upload-name">{upload.file_name}</span>
-                  <span className="micro">{formatSize(upload.size_bytes)}</span>
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    onClick={() => onDeleteUpload(upload)}
-                    disabled={uploading || busy !== null}
-                    aria-label={`Delete ${upload.file_name}`}
-                  >
-                    Delete
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {uploadError !== null && (
-            <p className="field-error" role="alert">
-              {uploadError}
-            </p>
-          )}
-        </div>
-      </div>
 
-      <div className="panel-section">
-        <span className="section-label">Network</span>
-        <div className="field-stack">
-          <label className="check-line">
-            <input
-              id={ids.network}
-              type="checkbox"
-              aria-label="Allow network retrieval"
-              checked={allowNetwork}
-              onChange={(e) => setNetwork(e.target.checked)}
-            />
-            <span>
-              <span className="check-name">Allow network retrieval</span>
-              <span className="check-desc">
-                Permit fetching the source URLs. Off by default: a run without
-                this grant reads only attached files.
-              </span>
-            </span>
-          </label>
-          <label className="check-line">
-            <input
-              id={ids.search}
-              type="checkbox"
-              aria-label="Literature search"
-              checked={search}
-              disabled={!allowNetwork}
-              onChange={(e) => setSearch(e.target.checked)}
-            />
-            <span>
-              <span className="check-name">Literature search</span>
-              <span className="check-desc">
-                Query open scholarly indexes. Sends goal-derived search terms to
-                their operators, so it needs the network grant.
-              </span>
-            </span>
-          </label>
-          {allowNetwork && search && (
-            <div className="conn-row">
-              {CONNECTORS.map((connector) => (
-                <label className="check-line" key={connector.value}>
+          <div className="panel-section">
+            <fieldset className="bare-fieldset">
+              <legend className="section-label">Mode</legend>
+              <div className="choice-grid" role="presentation">
+                <label className={`choice${mode === "campaign" ? " is-selected" : ""}`}>
                   <input
-                    type="checkbox"
-                    checked={connectors.includes(connector.value)}
-                    onChange={() => toggleConnector(connector.value)}
+                    type="radio"
+                    name="mode"
+                    value="campaign"
+                    checked={mode === "campaign"}
+                    onChange={() => setMode("campaign")}
                   />
-                  <span className="check-name">{connector.label}</span>
+                  <span className="choice-mark" aria-hidden="true" />
+                  <span className="choice-name">Campaign</span>
+                  <span className="choice-desc">
+                    Iterative discovery loop: generate, review, rank, refine until the
+                    budget or the goal is met.
+                  </span>
                 </label>
+                <label className={`choice${mode === "task" ? " is-selected" : ""}`}>
+                  <input
+                    type="radio"
+                    name="mode"
+                    value="task"
+                    checked={mode === "task"}
+                    onChange={() => setMode("task")}
+                  />
+                  <span className="choice-mark" aria-hidden="true" />
+                  <span className="choice-name">Task</span>
+                  <span className="choice-desc">
+                    One pass with only the necessary roles. For bounded questions.
+                  </span>
+                </label>
+              </div>
+            </fieldset>
+          </div>
+
+          <div className="panel-section">
+            <fieldset className="bare-fieldset">
+              <legend className="section-label">Ranking</legend>
+              <div className="choice-grid" role="presentation">
+                <label className={`choice${ranking === "simple" ? " is-selected" : ""}`}>
+                  <input
+                    type="radio"
+                    name="ranking"
+                    value="simple"
+                    checked={ranking === "simple"}
+                    onChange={() => setRanking("simple")}
+                  />
+                  <span className="choice-mark" aria-hidden="true" />
+                  <span className="choice-name">Direct</span>
+                  <span className="choice-desc">
+                    Single-turn pairwise comparison with an Elo update. Lower compute;
+                    runtime varies by research goal.
+                  </span>
+                </label>
+                <label
+                  className={`choice${ranking === "tournament" ? " is-selected" : ""}`}
+                >
+                  <input
+                    type="radio"
+                    name="ranking"
+                    value="tournament"
+                    checked={ranking === "tournament"}
+                    onChange={() => setRanking("tournament")}
+                  />
+                  <span className="choice-mark" aria-hidden="true" />
+                  <span className="choice-name">Multi-turn</span>
+                  <span className="choice-desc">
+                    Pairwise scientific debate up to the turn cap, followed by an Elo
+                    update. More compute-intensive; runtime varies by research goal.
+                  </span>
+                </label>
+              </div>
+              {ranking === "tournament" && (
+                <div className="num-field debate-turns">
+                  <label className="micro" htmlFor={ids.debateTurns}>
+                    Debate turns
+                  </label>
+                  <input
+                    id={ids.debateTurns}
+                    className="num-input"
+                    type="number"
+                    min={BUDGETS.debateTurns.min}
+                    max={BUDGETS.debateTurns.max}
+                    value={debateTurns}
+                    onChange={(e) => setDebateTurns(e.target.value)}
+                  />
+                </div>
+              )}
+            </fieldset>
+          </div>
+
+          <div className="panel-section">
+            <span className="section-label">Guidance</span>
+            <div className="field-stack">
+              <div className="num-field">
+                <label className="micro" htmlFor={ids.profile}>
+                  Domain profile
+                </label>
+                <input
+                  id={ids.profile}
+                  className="text-input"
+                  type="text"
+                  value={profile}
+                  onChange={(e) => setProfile(e.target.value)}
+                  placeholder="e.g. materials-science"
+                />
+              </div>
+              {guidanceFields.map((field) => (
+                <div className="num-field" key={field.id}>
+                  <label className="micro" htmlFor={field.id}>
+                    {field.label}
+                  </label>
+                  <textarea
+                    id={field.id}
+                    className="list-input"
+                    value={field.value}
+                    onChange={(e) => field.set(e.target.value)}
+                    placeholder={field.hint}
+                    rows={2}
+                  />
+                </div>
               ))}
             </div>
-          )}
+          </div>
+        </div>
+
+        <div className="spec-column">
+          <div className="panel-section">
+            <span className="section-label">Budget</span>
+            <div className="num-grid">
+              {budgetFields.map((field) => (
+                <div className="num-field" key={field.id}>
+                  <label className="micro" htmlFor={field.id}>
+                    {field.spec.label}
+                  </label>
+                  <input
+                    id={field.id}
+                    className="num-input"
+                    type="number"
+                    min={field.spec.min}
+                    max={field.spec.max}
+                    value={field.value}
+                    onChange={(e) => field.set(e.target.value)}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="panel-section">
+            <span className="section-label">Sources</span>
+            <div className="field-stack">
+              <div className="num-field">
+                <label className="micro" htmlFor={ids.urls}>
+                  Source URLs
+                </label>
+                <textarea
+                  id={ids.urls}
+                  className="list-input"
+                  value={urls}
+                  onChange={(e) => setUrls(e.target.value)}
+                  placeholder="https:// links to read, one per line. Needs the network grant."
+                  rows={2}
+                />
+              </div>
+              <div className="num-field">
+                <label className="micro" htmlFor={ids.attach}>
+                  Attach a file
+                </label>
+                <input
+                  id={ids.attach}
+                  type="file"
+                  accept={UPLOAD_ACCEPT}
+                  multiple
+                  disabled={uploading || busy !== null}
+                  onChange={onAttach}
+                />
+                <p className="micro">Text-extractable files up to 16 MB each.</p>
+              </div>
+              {uploads.length > 0 && (
+                <ul className="upload-list">
+                  {uploads.map(({ upload, included }) => (
+                    <li className="upload-row" key={upload.id}>
+                      <input
+                        type="checkbox"
+                        checked={included}
+                        onChange={() => toggleInclude(upload.id)}
+                        aria-label={`Include ${upload.file_name}`}
+                      />
+                      <span className="upload-name">{upload.file_name}</span>
+                      <span className="micro">{formatSize(upload.size_bytes)}</span>
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={() => onDeleteUpload(upload)}
+                        disabled={uploading || busy !== null}
+                        aria-label={`Delete ${upload.file_name}`}
+                      >
+                        Delete
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {uploadError !== null && (
+                <p className="field-error" role="alert">
+                  {uploadError}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="panel-section">
+            <span className="section-label">Network</span>
+            <div className="field-stack">
+              <label className="check-line">
+                <input
+                  id={ids.network}
+                  type="checkbox"
+                  aria-label="Allow network retrieval"
+                  checked={allowNetwork}
+                  onChange={(e) => setNetwork(e.target.checked)}
+                />
+                <span>
+                  <span className="check-name">Allow network retrieval</span>
+                  <span className="check-desc">
+                    Permit fetching the source URLs. Off by default: a run without
+                    this grant reads only attached files.
+                  </span>
+                </span>
+              </label>
+              <label className="check-line">
+                <input
+                  id={ids.search}
+                  type="checkbox"
+                  aria-label="Literature search"
+                  checked={search}
+                  disabled={!allowNetwork}
+                  onChange={(e) => setSearch(e.target.checked)}
+                />
+                <span>
+                  <span className="check-name">Literature search</span>
+                  <span className="check-desc">
+                    Query open scholarly indexes. Sends goal-derived search terms to
+                    their operators, so it needs the network grant.
+                  </span>
+                </span>
+              </label>
+              {allowNetwork && search && (
+                <div className="conn-row">
+                  {CONNECTORS.map((connector) => (
+                    <label className="check-line" key={connector.value}>
+                      <input
+                        type="checkbox"
+                        checked={connectors.includes(connector.value)}
+                        onChange={() => toggleConnector(connector.value)}
+                      />
+                      <span className="check-name">{connector.label}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </div>
 

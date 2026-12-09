@@ -19,6 +19,7 @@ import type {
   CitationResolutionView,
   CandidateHistory,
   CandidatePage,
+  CitationPage,
   CitationView,
   DecisionLedger,
   DecisionView,
@@ -47,6 +48,10 @@ import type {
   Stats,
   TaskCounts,
   TaskFacts,
+  HistoryTally,
+  PageBounds,
+  RunPage,
+  SourcePage,
   TaskReasoning,
   TournamentFeed,
   TournamentSide,
@@ -61,11 +66,16 @@ export class ParseError extends Error {
   }
 }
 
+/**
+ * Validate one page of a task's reasoning. The page bounds are required:
+ * a body without them is the unpaged shape and is refused, not guessed at.
+ */
 export function parseTaskReasoning(value: unknown): TaskReasoning {
   const envelope = record(value, "response");
   const task = record(envelope.task, "response.task");
   const traces = array(envelope.reasoning, "response.reasoning");
   return {
+    ...parsePageInfo(envelope, "reasoning", "response"),
     task: {
       id: str(task.id, "response.task.id"),
       role: str(task.role, "response.task.role"),
@@ -379,24 +389,29 @@ export function parseRunSnapshot(value: unknown): RunSnapshot {
   };
 }
 
-/** Validate the `GET /api/runs` payload. */
-export function parseRunOverviews(value: unknown): RunOverview[] {
+function parseRunOverview(value: unknown, path: string): RunOverview {
+  const o = record(value, path);
+  return {
+    id: str(o.id, `${path}.id`),
+    state: runState(o.state, `${path}.state`),
+    stop_condition: strOrNull(o.stop_condition, `${path}.stop_condition`),
+    iterations: num(o.iterations, `${path}.iterations`),
+    question: str(o.question, `${path}.question`),
+    mode: str(o.mode, `${path}.mode`),
+    created_at: str(o.created_at, `${path}.created_at`),
+    updated_at: str(o.updated_at, `${path}.updated_at`),
+    queue_position: numOrNullRequired(o, "queue_position", path),
+    paused_since: strOrNull(o.paused_since, `${path}.paused_since`),
+  };
+}
+
+/** Validate one page of the `GET /api/runs` listing. */
+export function parseRunPage(value: unknown): RunPage {
   const r = record(value, "runs response");
-  return array(r.runs, "runs").map((v, i) => {
-    const o = record(v, `runs[${i}]`);
-    return {
-      id: str(o.id, `runs[${i}].id`),
-      state: runState(o.state, `runs[${i}].state`),
-      stop_condition: strOrNull(o.stop_condition, `runs[${i}].stop_condition`),
-      iterations: num(o.iterations, `runs[${i}].iterations`),
-      question: str(o.question, `runs[${i}].question`),
-      mode: str(o.mode, `runs[${i}].mode`),
-      created_at: str(o.created_at, `runs[${i}].created_at`),
-      updated_at: str(o.updated_at, `runs[${i}].updated_at`),
-      queue_position: numOrNullRequired(o, "queue_position", `runs[${i}]`),
-      paused_since: strOrNull(o.paused_since, `runs[${i}].paused_since`),
-    };
-  });
+  return {
+    ...parsePageBounds(r, "runs", "runs response"),
+    runs: array(r.runs, "runs").map((v, i) => parseRunOverview(v, `runs[${i}]`)),
+  };
 }
 
 function parseSource(value: unknown, path: string): SourceView {
@@ -424,12 +439,15 @@ function parseSource(value: unknown, path: string): SourceView {
   };
 }
 
-/** Validate a sources payload (per-run sources and the library). */
-export function parseSources(value: unknown): SourceView[] {
+/** Validate one page of sources (a run's sources and the library). */
+export function parseSourcePage(value: unknown): SourcePage {
   const r = record(value, "sources response");
-  return array(r.sources, "sources").map((v, i) =>
-    parseSource(v, `sources[${i}]`),
-  );
+  return {
+    ...parsePageBounds(r, "sources", "sources response"),
+    sources: array(r.sources, "sources").map((v, i) =>
+      parseSource(v, `sources[${i}]`),
+    ),
+  };
 }
 
 /** Validate the source detail payload. */
@@ -527,20 +545,27 @@ function parseResolution(value: unknown, path: string): CitationResolutionView {
   throw new ParseError(path, "span | source_locator | unresolved", kind);
 }
 
-/** Validate the citations payload; unknown shapes fail, never guess. */
-export function parseCitations(value: unknown): CitationView[] {
+function parseCitation(value: unknown, path: string): CitationView {
+  const c = record(value, path);
+  return {
+    origin: parseCitationOrigin(c.origin, `${path}.origin`),
+    claim: str(c.claim, `${path}.claim`),
+    source_id: str(c.source_id, `${path}.source_id`),
+    source_title: strOrNull(c.source_title, `${path}.source_title`),
+    locator: strOrNull(c.locator, `${path}.locator`),
+    resolution: parseResolution(c.resolution, `${path}.resolution`),
+  };
+}
+
+/** Validate one page of citations; unknown shapes fail, never guess. */
+export function parseCitationPage(value: unknown): CitationPage {
   const r = record(value, "citations response");
-  return array(r.citations, "citations").map((v, i) => {
-    const c = record(v, `citations[${i}]`);
-    return {
-      origin: parseCitationOrigin(c.origin, `citations[${i}].origin`),
-      claim: str(c.claim, `citations[${i}].claim`),
-      source_id: str(c.source_id, `citations[${i}].source_id`),
-      source_title: strOrNull(c.source_title, `citations[${i}].source_title`),
-      locator: strOrNull(c.locator, `citations[${i}].locator`),
-      resolution: parseResolution(c.resolution, `citations[${i}].resolution`),
-    };
-  });
+  return {
+    ...parsePageBounds(r, "citations", "citations response"),
+    citations: array(r.citations, "citations").map((v, i) =>
+      parseCitation(v, `citations[${i}]`),
+    ),
+  };
 }
 
 function parseMatchOutcome(value: unknown, path: string): MatchOutcome {
@@ -636,11 +661,15 @@ function pageInteger(value: unknown, path: string): number {
   return n;
 }
 
-function parsePageInfo(
+/**
+ * The bounds the server applied, checked against the rows it sent: a page
+ * that is not exactly the declared slice would make every pager lie.
+ */
+function parsePageBounds(
   r: Record<string, unknown>,
   field: string,
   path: string,
-): PageInfo {
+): PageBounds {
   const total = pageInteger(r.total, `${path}.total`);
   const offset = pageInteger(r.offset, `${path}.offset`);
   const limit = pageInteger(r.limit, `${path}.limit`);
@@ -654,12 +683,19 @@ function parsePageInfo(
       rows,
     );
   }
+  return { total, offset, limit };
+}
+
+function parsePageInfo(
+  r: Record<string, unknown>,
+  field: string,
+  path: string,
+): PageInfo {
+  const bounds = parsePageBounds(r, field, path);
   if (r.through === undefined)
     throw new ParseError(`${path}.through`, "integer | null", undefined);
   return {
-    total,
-    offset,
-    limit,
+    ...bounds,
     through:
       r.through === null ? null : pageInteger(r.through, `${path}.through`),
   };
@@ -691,18 +727,31 @@ function parseHistoryResult(value: unknown, path: string): HistoryResult {
   return raw as HistoryResult;
 }
 
+function parseHistoryTally(value: unknown, path: string): HistoryTally {
+  const t = record(value, path);
+  return {
+    won: pageInteger(t.won, `${path}.won`),
+    lost: pageInteger(t.lost, `${path}.lost`),
+    drew: pageInteger(t.drew, `${path}.drew`),
+    unresolved: pageInteger(t.unresolved, `${path}.unresolved`),
+  };
+}
+
 /**
- * Validate one candidate's match history. Every entry carries the opponent,
- * the verdict from this candidate's side, and the rating movement, so a row
- * can only be rendered from facts the record actually holds.
+ * Validate one page of a candidate's match history. Every entry carries the
+ * opponent, the verdict from this candidate's side, and the rating movement,
+ * so a row can only be rendered from facts the record actually holds; the
+ * tally is the service's count over every match, not just this page.
  */
 export function parseCandidateHistory(value: unknown): CandidateHistory {
   const r = record(value, "history response");
   return {
+    ...parsePageInfo(r, "matches", "history response"),
     run_id: str(r.run_id, "history response.run_id"),
     item_id: str(r.item_id, "history response.item_id"),
     title: str(r.title, "history response.title"),
-    matches: array(r.matches, "history response.matches").map((v, i) => {
+    tally: parseHistoryTally(r.tally, "history response.tally"),
+    matches: array(r.matches, "history response.matches").map((v, i): HistoryEntry => {
       const path = `matches[${i}]`;
       const m = record(v, path);
       return {

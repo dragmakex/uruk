@@ -7,8 +7,12 @@ import type {
   CandidateHistory as History,
   HistoryEntry,
   HistoryResult,
+  HistoryTally,
   MatchMethod,
 } from "@/lib/types";
+import { Button } from "./Button";
+import { RECORD_PAGE_SIZE, RecordTablePager } from "./RecordTableControls";
+import "./paged-lists.css";
 
 const RESULT_WORD: Record<HistoryResult, string> = {
   won: "won",
@@ -30,16 +34,12 @@ const METHOD_LABEL: Record<MatchMethod, string> = {
   debate: "multi-turn debate",
 };
 
+const RESULT_ORDER: readonly HistoryResult[] = ["won", "lost", "drew", "unresolved"];
+
 /** "2 won, 1 lost" — only the results that actually occurred. */
-function tally(matches: readonly HistoryEntry[]): string {
-  const counts = new Map<HistoryResult, number>();
-  for (const match of matches) {
-    counts.set(match.result, (counts.get(match.result) ?? 0) + 1);
-  }
-  const order: HistoryResult[] = ["won", "lost", "drew", "unresolved"];
-  return order
-    .filter((result) => (counts.get(result) ?? 0) > 0)
-    .map((result) => `${counts.get(result)} ${RESULT_WORD[result]}`)
+function tallyText(tally: HistoryTally): string {
+  return RESULT_ORDER.filter((result) => tally[result] > 0)
+    .map((result) => `${tally[result]} ${RESULT_WORD[result]}`)
     .join(", ");
 }
 
@@ -72,11 +72,98 @@ function HistoryRow({ entry }: { entry: HistoryEntry }) {
   );
 }
 
+function HistoryPages({ runId, itemId }: { runId: string; itemId: string }) {
+  const [page, setPage] = useState(1);
+  const [attempt, setAttempt] = useState(0);
+  const [status, setStatus] = useState<"reading" | "ready" | "failed">("reading");
+  // The last page that was read. It stays up, dimmed, while another is read.
+  const [history, setHistory] = useState<History | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchCandidateHistory(
+      runId,
+      itemId,
+      { offset: (page - 1) * RECORD_PAGE_SIZE, limit: RECORD_PAGE_SIZE },
+      controller.signal,
+    )
+      .then((next) => {
+        if (controller.signal.aborted) return;
+        setHistory(next);
+        setStatus("ready");
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setStatus("failed");
+      });
+    return () => controller.abort();
+  }, [runId, itemId, page, attempt]);
+
+  const retry = (
+    <Button
+      size="xs"
+      variant="outline"
+      onClick={() => {
+        setStatus("reading");
+        setAttempt((n) => n + 1);
+      }}
+    >
+      Retry
+    </Button>
+  );
+
+  if (history === null) {
+    return status === "failed" ? (
+      <div className="history-note history-retry micro" role="alert">
+        <span>history could not be read</span>
+        {retry}
+      </div>
+    ) : (
+      <p className="history-note micro" role="status">
+        reading history…
+      </p>
+    );
+  }
+  if (history.total === 0) {
+    return <p className="history-note micro">no recorded matches yet</p>;
+  }
+
+  return (
+    <div className="history">
+      <p className="history-tally micro-ink">
+        {history.total} match{history.total === 1 ? "" : "es"} ·{" "}
+        {tallyText(history.tally)} · newest first
+      </p>
+      <ol className="history-rows" aria-busy={status === "reading"}>
+        {history.matches.map((entry) => (
+          <HistoryRow key={entry.id} entry={entry} />
+        ))}
+      </ol>
+      {status === "failed" && (
+        <div className="history-retry micro" role="alert">
+          <span>page {page} could not be read</span>
+          {retry}
+        </div>
+      )}
+      <RecordTablePager
+        label="match history"
+        page={page}
+        totalPages={Math.ceil(history.total / RECORD_PAGE_SIZE)}
+        disabled={status === "reading"}
+        onPage={(next) => {
+          setPage(next);
+          setStatus("reading");
+        }}
+      />
+    </div>
+  );
+}
+
 /**
- * One candidate's matches, read from the record the first time the panel is
- * opened. The read is a second pass over facts the engine already wrote: a
- * failure leaves the panel saying so rather than showing an empty history,
- * and a candidate with no matches says exactly that.
+ * One candidate's matches, read from the record a page at a time, starting
+ * when the panel is opened and stopping when it closes. The tally is the
+ * service's count over every match, whatever page is shown. A failed read
+ * says so rather than showing an empty history, and a candidate with no
+ * matches says exactly that.
  */
 export function CandidateHistory({
   runId,
@@ -85,53 +172,6 @@ export function CandidateHistory({
   runId: string;
   itemId: string;
 }) {
-  // One state, so a read that fails says so and a read in flight says
-  // nothing else. Three separate booleans could disagree with each other.
-  const [read, setRead] = useState<
-    { status: "reading" } | { status: "ready"; history: History } | { status: "failed" }
-  >({ status: "reading" });
-
-  useEffect(() => {
-    let live = true;
-    fetchCandidateHistory(runId, itemId)
-      .then((next) => {
-        if (live) setRead({ status: "ready", history: next });
-      })
-      .catch(() => {
-        if (live) setRead({ status: "failed" });
-      });
-    return () => {
-      live = false;
-    };
-  }, [runId, itemId]);
-
-  if (read.status === "failed") {
-    return <p className="history-note micro">history could not be read</p>;
-  }
-  if (read.status === "reading") {
-    return (
-      <p className="history-note micro" role="status">
-        reading history…
-      </p>
-    );
-  }
-  const history = read.history;
-  if (history.matches.length === 0) {
-    return <p className="history-note micro">no recorded matches yet</p>;
-  }
-
-  return (
-    <div className="history">
-      <p className="history-tally micro-ink">
-        {history.matches.length} match
-        {history.matches.length === 1 ? "" : "es"} · {tally(history.matches)} ·
-        newest first
-      </p>
-      <ol className="history-rows">
-        {history.matches.map((entry) => (
-          <HistoryRow key={entry.id} entry={entry} />
-        ))}
-      </ol>
-    </div>
-  );
+  // Another candidate starts at its own first page, not this one's.
+  return <HistoryPages key={`${runId}/${itemId}`} runId={runId} itemId={itemId} />;
 }

@@ -1,5 +1,5 @@
 import type { RunSnapshot } from "@/lib/types";
-import { stateLabel } from "@/lib/format";
+import { rankingMethod, roundLabel, stateLabel } from "@/lib/format";
 import "./run-command-strip.css";
 
 /** Persisted run facts, not estimates of progress, provider cost or activity. */
@@ -21,6 +21,8 @@ export function RunCommandStrip({ snapshot }: { snapshot: RunSnapshot }) {
     <div className="run-command-strip" aria-label="Run command strip">
       <div className="run-command-facts micro-ink">
         <span>{status}</span>
+        <span>{rankingMethod(goal.budget.max_debate_turns)}</span>
+        <span>{roundLabel(run.state, run.iterations, goal.budget.max_iterations)}</span>
         <span>{usage.model_calls.toLocaleString("en-US")} / {total.toLocaleString("en-US")} calls</span>
         <span>{stats.items.toLocaleString("en-US")} items</span>
         <span>{stats.matches.toLocaleString("en-US")} matches</span>

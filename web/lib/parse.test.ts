@@ -3,17 +3,17 @@ import { snapshotFixture, tournamentFixture } from "./fixtures";
 import {
   ParseError,
   parseApiError,
-  parseCitations,
+  parseCitationPage,
   parseDecisionLedger,
   parseLibraryPassageHits,
   parsePassagePage,
   parseReport,
-  parseRunOverviews,
+  parseRunPage,
   parseRunPreview,
   parseRunSnapshot,
   parseSourceDetail,
   parseSourcePassageHits,
-  parseSources,
+  parseSourcePage,
   parseStartedRun,
   parseTaskReasoning,
   parseTournamentFeed,
@@ -22,34 +22,50 @@ import {
 } from "./parse";
 
 describe("parseTaskReasoning", () => {
-  it("keeps verbatim provider traces and their model metadata", () => {
+  const task = {
+    id: "task-1",
+    role: "generation",
+    strategy: "literature",
+    state: "running",
+  };
+  const trace = {
+    started_at: "2026-11-06T10:00:00Z",
+    finished_at: "2026-11-06T10:00:02Z",
+    model: "deepseek-test",
+    content: "Inspect the sources first.",
+    streaming: true,
+  };
+
+  it("keeps verbatim provider traces, their model metadata and the page bounds", () => {
     const detail = parseTaskReasoning({
       ok: true,
-      task: {
-        id: "task-1",
-        role: "generation",
-        strategy: "literature",
-        state: "running",
-      },
-      reasoning: [
-        {
-          started_at: "2026-11-06T10:00:00Z",
-          finished_at: "2026-11-06T10:00:02Z",
-          model: "deepseek-test",
-          content: "Inspect the sources first.",
-          streaming: true,
-        },
-      ],
+      task,
+      reasoning: [trace],
+      total: 4,
+      offset: 0,
+      limit: 1,
+      through: null,
     });
     expect(detail.reasoning[0]?.content).toBe("Inspect the sources first.");
     expect(detail.reasoning[0]?.model).toBe("deepseek-test");
+    expect(detail).toMatchObject({ total: 4, offset: 0, limit: 1, through: null });
+  });
+
+  it("refuses the unpaged shape instead of treating it as one whole page", () => {
+    expect(() => parseTaskReasoning({ ok: true, task, reasoning: [trace] })).toThrow(
+      /total/,
+    );
   });
 
   it("rejects a trace without explicit reasoning text", () => {
     expect(() =>
       parseTaskReasoning({
-        task: { id: "task-1", role: "generation", strategy: "test", state: "running" },
+        task,
         reasoning: [{ started_at: "now", finished_at: null, model: null }],
+        total: 1,
+        offset: 0,
+        limit: 1,
+        through: null,
       }),
     ).toThrow(/content/);
   });
@@ -167,10 +183,13 @@ describe("parseRunSnapshot", () => {
   });
 });
 
-describe("parseRunOverviews", () => {
-  it("parses the run listing payload", () => {
-    const runs = parseRunOverviews({
+describe("parseRunPage", () => {
+  it("parses one page of the run listing with its bounds", () => {
+    const { runs, total } = parseRunPage({
       ok: true,
+      total: 12,
+      offset: 0,
+      limit: 1,
       runs: [
         {
           id: "run_1",
@@ -186,20 +205,26 @@ describe("parseRunOverviews", () => {
         },
       ],
     });
+    expect(total).toBe(12);
     expect(runs).toHaveLength(1);
     expect(runs[0]?.state).toBe("completed");
     expect(runs[0]?.stop_condition).toBe("deliverable_satisfied");
   });
 
   it("rejects a listing without a runs array", () => {
-    expect(() => parseRunOverviews({ ok: true })).toThrow(ParseError);
+    expect(() => parseRunPage({ ok: true, total: 0, offset: 0, limit: 10 })).toThrow(
+      ParseError,
+    );
   });
 });
 
-describe("parseSources", () => {
+describe("parseSourcePage", () => {
   it("parses sources with origin and access facts", () => {
-    const sources = parseSources({
+    const { sources } = parseSourcePage({
       ok: true,
+      total: 1,
+      offset: 0,
+      limit: 20,
       sources: [
         {
           id: "src_1",
@@ -222,8 +247,11 @@ describe("parseSources", () => {
   });
 
   it("accepts the inline 'supplied' origin which has no location", () => {
-    const sources = parseSources({
+    const { sources } = parseSourcePage({
       ok: true,
+      total: 1,
+      offset: 0,
+      limit: 20,
       sources: [
         {
           id: "src_2",
@@ -425,10 +453,13 @@ describe("parseLibraryPassageHits", () => {
   });
 });
 
-describe("parseCitations", () => {
+describe("parseCitationPage", () => {
   it("parses each of the three honest resolution shapes", () => {
-    const citations = parseCitations({
+    const { citations } = parseCitationPage({
       ok: true,
+      total: 3,
+      offset: 0,
+      limit: 20,
       run_id: "run_1",
       citations: [
         {
@@ -483,8 +514,11 @@ describe("parseCitations", () => {
 
   it("rejects an unknown resolution kind instead of guessing", () => {
     expect(() =>
-      parseCitations({
+      parseCitationPage({
         ok: true,
+        total: 1,
+        offset: 0,
+        limit: 20,
         citations: [
           {
             origin: { kind: "deliverable_claim", basis: "source_reported" },
@@ -501,8 +535,11 @@ describe("parseCitations", () => {
 
   it("rejects an unknown origin kind", () => {
     expect(() =>
-      parseCitations({
+      parseCitationPage({
         ok: true,
+        total: 1,
+        offset: 0,
+        limit: 20,
         citations: [
           {
             origin: { kind: "vibes" },
@@ -655,9 +692,12 @@ describe("queue position and provider wait on the run meta", () => {
   });
 });
 
-describe("parseRunOverviews with queue facts", () => {
+describe("parseRunPage with queue facts", () => {
   it("keeps queue position and the open provider wait", () => {
-    const runs = parseRunOverviews({
+    const { runs } = parseRunPage({
+      total: 2,
+      offset: 0,
+      limit: 10,
       runs: [
         {
           id: "run_q",

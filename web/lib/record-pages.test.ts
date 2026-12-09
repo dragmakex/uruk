@@ -2,8 +2,13 @@ import { describe, expect, it } from "vitest";
 import { snapshotFixture, tournamentFixture } from "./fixtures";
 import {
   ParseError,
+  parseCandidateHistory,
   parseCandidatePage,
+  parseCitationPage,
   parseDecisionLedger,
+  parseRunPage,
+  parseSourcePage,
+  parseTaskReasoning,
   parseTournamentFeed,
 } from "./parse";
 
@@ -99,3 +104,78 @@ for (const contract of [
       ).toThrow(ParseError);
     });
   });
+
+// Listings that carry bounds but no insertion watermark.
+for (const contract of [
+  { name: "runs", field: "runs", parse: parseRunPage },
+  { name: "sources", field: "sources", parse: parseSourcePage },
+  { name: "citations", field: "citations", parse: parseCitationPage },
+])
+  describe(`${contract.name} listing contract`, () => {
+    it("accepts an empty page that states its bounds", () => {
+      expect(
+        contract.parse({ total: 40, offset: 40, limit: 20, [contract.field]: [] }),
+      ).toMatchObject({ total: 40, offset: 40, limit: 20 });
+    });
+
+    it("rejects the legacy unbounded listing", () => {
+      expect(() => contract.parse({ ok: true, [contract.field]: [] })).toThrow(
+        ParseError,
+      );
+    });
+
+    it("rejects a body shorter than the page it declares", () => {
+      expect(() =>
+        contract.parse({ total: 3, offset: 0, limit: 20, [contract.field]: [] }),
+      ).toThrow(ParseError);
+    });
+  });
+
+describe("candidate history page contract", () => {
+  const page = {
+    run_id: "run_test",
+    item_id: "item_a",
+    title: "Alpha",
+    matches: [],
+    total: 6,
+    offset: 10,
+    limit: 5,
+    through: null,
+    tally: { won: 3, lost: 2, drew: 0, unresolved: 1 },
+  };
+
+  it("keeps the bounds and the tally of every match", () => {
+    expect(parseCandidateHistory(page)).toMatchObject({
+      total: 6,
+      offset: 10,
+      tally: { won: 3, lost: 2, drew: 0, unresolved: 1 },
+    });
+  });
+
+  it("rejects a history without bounds, a watermark field, or a whole tally", () => {
+    for (const invalid of [
+      { ...page, total: undefined },
+      { ...page, through: undefined },
+      { ...page, tally: undefined },
+      { ...page, tally: { won: 3, lost: 2, drew: 0 } },
+      { ...page, tally: { ...page.tally, lost: -1 } },
+    ]) {
+      expect(() => parseCandidateHistory(invalid)).toThrow(ParseError);
+    }
+  });
+});
+
+describe("task reasoning page contract", () => {
+  it("rejects a page whose traces are not the slice it declares", () => {
+    expect(() =>
+      parseTaskReasoning({
+        task: { id: "t", role: "generation", strategy: "s", state: "done" },
+        reasoning: [],
+        total: 2,
+        offset: 0,
+        limit: 1,
+        through: null,
+      }),
+    ).toThrow(ParseError);
+  });
+});

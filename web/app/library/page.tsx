@@ -2,13 +2,17 @@ import { Button } from "@/components/Button";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ApiDown } from "@/components/ApiDown";
+import { PageLinks, readPage, requestedPage } from "@/components/PageLinks";
 import { ApiFailure, fetchLibrary } from "@/lib/api";
 import { shortRunId } from "@/lib/format";
 import { identityCookieHeader } from "@/lib/server-identity";
-import type { LibraryFilter, SourceView } from "@/lib/types";
+import type { LibraryFilter, SourcePage, SourceView } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Library" };
 export const dynamic = "force-dynamic";
+
+/** Sources shown per page; each page is its own URL. */
+const PAGE_SIZE = 20;
 
 /** The filter values valid on the API; the form offers exactly these. */
 const ACCESS_LEVELS = [
@@ -36,26 +40,43 @@ function cleanFilter(params: {
   return filter;
 }
 
+/** A page of the library under the active filters, as its own URL. */
+function libraryHref(filter: LibraryFilter, page: number): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(filter)) search.set(key, value);
+  if (page > 1) search.set("page", String(page));
+  const qs = search.toString();
+  return qs === "" ? "/library" : `/library?${qs}`;
+}
+
 /**
- * Every source recorded across this browser's runs, with the provenance
- * facts the engine stores: how it was obtained, how much was readable,
- * and the content hash pinning exactly what was read. Ownerless runs
- * (from builds that predate the web-only product) belong to no browser
- * workspace, so their sources do not appear here. The metadata filters
- * are applied by the API itself.
+ * The sources recorded across this browser's runs, a page at a time, with
+ * the provenance facts the engine stores: how each was obtained, how much
+ * was readable, and the content hash pinning exactly what was read.
+ * Ownerless runs (from builds that predate the web-only product) belong to
+ * no browser workspace, so their sources do not appear here. The metadata
+ * filters and the page bounds are applied by the API itself.
  */
 export default async function LibraryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ access?: string; origin?: string; q?: string }>;
+  searchParams: Promise<{
+    access?: string;
+    origin?: string;
+    q?: string;
+    page?: string | string[];
+  }>;
 }) {
   const params = await searchParams;
   const filter = cleanFilter(params);
   const filtered = Object.keys(filter).length > 0;
 
-  let sources: SourceView[];
+  let listing: { page: number; totalPages: number; data: SourcePage };
   try {
-    sources = await fetchLibrary(await identityCookieHeader(), filter);
+    const cookie = await identityCookieHeader();
+    listing = await readPage(requestedPage(params.page), PAGE_SIZE, (page) =>
+      fetchLibrary(page, filter, cookie),
+    );
   } catch (e) {
     const detail =
       e instanceof ApiFailure ? `kind: ${e.kind}` : "unexpected failure";
@@ -68,13 +89,14 @@ export default async function LibraryPage({
       </div>
     );
   }
+  const { sources, total } = listing.data;
 
   return (
     <div className="canvas canvas-narrow">
       <div className="page-head">
         <h1>Library</h1>
         <span className="micro">
-          {sources.length} source{sources.length === 1 ? "" : "s"}
+          {total} source{total === 1 ? "" : "s"}
           {filtered ? " matching" : " across this browser's runs"}
         </span>
         <Button href="/library/search" variant="outline" size="sm">
@@ -120,7 +142,7 @@ export default async function LibraryPage({
         </Button>
       </form>
 
-      {sources.length === 0 ? (
+      {total === 0 ? (
         filtered ? (
           <div className="empty-state">
             <h2>No sources match these filters</h2>
@@ -146,6 +168,7 @@ export default async function LibraryPage({
           </div>
         )
       ) : (
+        <>
         <div className="table-wrap">
           <table className="data-table">
             <thead>
@@ -208,6 +231,13 @@ export default async function LibraryPage({
             </tbody>
           </table>
         </div>
+        <PageLinks
+          label="library"
+          page={listing.page}
+          totalPages={listing.totalPages}
+          hrefFor={(page) => libraryHref(filter, page)}
+        />
+        </>
       )}
     </div>
   );

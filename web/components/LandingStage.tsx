@@ -10,15 +10,11 @@ import { ResearcherStage } from "./ResearcherStage";
 /** How often the landing page looks for the run its stage should follow. */
 const RUN_POLL_MS = 8000;
 
-/** The most recently updated executing run, or null when nothing runs. */
-function newestRunningRun(runs: readonly RunOverview[]): RunOverview | null {
-  let newest: RunOverview | null = null;
-  for (const run of runs) {
-    if (run.state !== "running") continue;
-    if (newest === null || run.updated_at > newest.updated_at) newest = run;
-  }
-  return newest;
-}
+/**
+ * The run the landing stage follows, asked for as exactly that: the newest
+ * run in state `running`, one row, instead of every run this browser has.
+ */
+const NEWEST_RUNNING = { offset: 0, limit: 1, state: "running" } as const;
 
 /** This browser's newest running run, rechecked while the page is visible. */
 function useRunningRun(): RunOverview | null {
@@ -30,7 +26,7 @@ function useRunningRun(): RunOverview | null {
     const poll = async () => {
       try {
         if (!document.hidden) {
-          const next = newestRunningRun(await fetchRuns());
+          const next = (await fetchRuns(NEWEST_RUNNING)).runs[0] ?? null;
           if (!cancelled) setRun((cur) => (cur?.id === next?.id ? cur : next));
         }
       } catch (error) {

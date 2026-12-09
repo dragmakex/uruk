@@ -1,7 +1,15 @@
 "use client";
 
-import Image from "next/image";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from "react";
 import {
   LazyMotion,
   MotionConfig,
@@ -13,14 +21,13 @@ import {
   useTransform,
   type MotionValue,
 } from "framer-motion";
-import { fetchTaskReasoning } from "@/lib/api";
 import {
   detectStageEvents,
   detectWorkMoves,
   type WorkMove,
 } from "@/lib/handoff";
 import { ROLES, ROLE_ORDER, roleLabel } from "@/lib/roles";
-import type { AgentPanel, ReasoningTrace, RunSnapshot } from "@/lib/types";
+import type { AgentPanel, RunSnapshot } from "@/lib/types";
 import { activityText, footerStat } from "./AgentCard";
 import { Button } from "./Button";
 import {
@@ -28,7 +35,8 @@ import {
   SATELLITE_CODE,
   type MiniMood,
 } from "./MiniAgentAvatar";
-import { ThinkingBubbles } from "./ThinkingBubbles";
+import { Collapse, disclosureProps } from "./Collapse";
+import { ReasoningThread } from "./ReasoningThread";
 import "./researcher-stage.css";
 
 interface StageMember {
@@ -44,14 +52,6 @@ interface StageMember {
   linkedStrategy: string | null;
   detailHref: string | null;
   accentHex: string;
-}
-
-export interface AgentExchange {
-  id: string;
-  fromRole: string;
-  toRole: string;
-  text: string;
-  live: boolean;
 }
 
 type LeadGestureKind = "cheer" | "eureka" | "nod" | "curious";
@@ -176,53 +176,625 @@ function buildSnapshotMembers(snapshot: RunSnapshot): StageMember[] {
   });
 }
 
-/** Derives real agent-to-agent exchanges directly from observed snapshot activity. */
-function deriveSnapshotExchanges(snapshot: RunSnapshot): AgentExchange[] {
-  const exchanges: AgentExchange[] = [];
-  for (const panel of snapshot.agents) {
-    if (panel.role === "supervisor") continue;
-    if (panel.current) {
-      exchanges.push({
-        id: `cur-${panel.role}-${panel.current.id}`,
-        fromRole: "supervisor",
-        toRole: panel.role,
-        text: panel.current.reasoning_preview
-          ? shortSpeech(panel.current.reasoning_preview.split(/\r?\n/, 1)[0] ?? "", 68)
-          : `Dispatched ${panel.current.strategy.replaceAll("_", " ")}`,
-        live: true,
-      });
-    } else if (panel.last_finished) {
-      exchanges.push({
-        id: `fin-${panel.role}-${panel.last_finished.id}`,
-        fromRole: panel.role,
-        toRole: "supervisor",
-        text: `Reported ${panel.last_finished.strategy.replaceAll("_", " ")} (${panel.last_finished.state})`,
-        live: false,
-      });
-    }
-  }
-  return exchanges.slice(0, 4);
+export type StageMode = "hero" | "live";
+
+export interface StagePoint {
+  x: number;
+  y: number;
 }
 
-/** Symmetrical orbital coordinates (in % of viewport) flanking the central Supervisor. */
-function orbitPosition(index: number, total: number): { x: number; y: number } {
-  const isLeft = index % 2 === 0;
-  const sideIndex = Math.floor(index / 2);
-  const sideCount = Math.ceil((isLeft ? total : Math.max(1, total - 1)) / 2);
+export interface StageRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
 
-  if (sideCount <= 1) {
-    return { x: isLeft ? 15 : 85, y: 44 };
+/** What the stage knows of its own size; every position derives from it. */
+export interface StageGeometry {
+  width: number;
+  height: number;
+  /** The Supervisor portrait's box. */
+  portrait: StageRect;
+  /** The shared-memory chip's box (run view only). */
+  memory: StageRect | null;
+}
+
+export interface StageLayout {
+  width: number;
+  height: number;
+  /** A satellite's box, medallion over label; also its hit target. */
+  box: { width: number; height: number };
+  medallion: number;
+  /** Label type size; 0 on phone-sized stages, which show medallions only. */
+  labelFont: number;
+  portrait: StageRect;
+  memory: StageRect | null;
+  /** Where every tether starts: the Supervisor's chest. */
+  origin: StagePoint;
+  /** Box centre per worker, in stage pixels. */
+  slots: StagePoint[];
+}
+
+/** Where a live speech chip fits beside its satellite. */
+export interface SpeechChip {
+  side: "left" | "right";
+  maxWidth: number;
+}
+
+const THINKING_DRAWER_ID = "stage-thinking-drawer";
+
+export const MAX_SATELLITES = 8;
+
+const PORTRAIT_ASPECT = 615 / 1006;
+/** Static WebP renders of the portrait, served as they are. */
+const PORTRAIT_SRC_SET = [240, 320, 480, 615]
+  .map((width) => `/images/supervisor-00-${width}.webp ${width}w`)
+  .join(", ");
+/** The portrait's rendered width per stage (its height times the aspect). */
+const PORTRAIT_SIZES: Record<StageMode, string> = {
+  live: "(max-width: 767px) 240px, 300px",
+  hero: "(max-width: 767px) 240px, (min-height: 1200px) 615px, (min-height: 860px) 480px, 340px",
+};
+/** Free margin kept between a satellite and the stage's edge. */
+const STAGE_EDGE = 4;
+/** Padding of a satellite's hit box around its medallion and label. */
+const BOX_PAD = 4;
+/** Label height and medallion-to-label gap, in label type sizes. */
+const LABEL_HEIGHT_EM = 1.9;
+const LABEL_GAP_EM = 0.45;
+/** The width reserved for the memory chip, whatever its count reads. */
+const MEMORY_MIN_WIDTH = 200;
+/** A press that travels less than this is a click, not a drag. */
+const DRAG_THRESHOLD_PX = 4;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+/**
+ * The portrait and memory-chip boxes the stylesheet gives a stage of this
+ * size. The browser measures the real ones; this stands in before it has.
+ */
+export function stageGeometry(
+  width: number,
+  height: number,
+  mode: StageMode,
+): StageGeometry {
+  const top = mode === "live" ? 40 : 16;
+  const portraitHeight = Math.max(0, Math.min(height - top, width * 0.687));
+  const portraitWidth = portraitHeight * PORTRAIT_ASPECT;
+  return {
+    width,
+    height,
+    portrait: {
+      left: (width - portraitWidth) / 2,
+      top: height - portraitHeight,
+      width: portraitWidth,
+      height: portraitHeight,
+    },
+    memory:
+      mode === "live"
+        ? {
+            left: (width - MEMORY_MIN_WIDTH) / 2,
+            top: 0,
+            width: MEMORY_MIN_WIDTH,
+            height: 26,
+          }
+        : null,
+  };
+}
+
+/** Stage sizes assumed until the browser has measured the real one. */
+const NOMINAL_STAGE: Record<StageMode, StageGeometry> = {
+  live: stageGeometry(1200, 480, "live"),
+  hero: stageGeometry(720, 600, "hero"),
+};
+
+interface SatelliteSize {
+  medallion: number;
+  labelFont: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * A satellite's box at one density: 0 desktop (scaled by `unit` on large
+ * stages), 1 tablet, 2 phone (medallion only). `shrink` scales all of it.
+ */
+function satelliteSize(
+  density: number,
+  unit: number,
+  shrink: number,
+): SatelliteSize {
+  const medallion =
+    (density === 0 ? 68 * unit : density === 1 ? 50 : 42) * shrink;
+  const labelFont =
+    (density === 0 ? 11 * unit : density === 1 ? 10 : 0) * shrink;
+  const width =
+    density === 2
+      ? medallion + 2 * BOX_PAD
+      : (density === 0 ? 120 * unit : 104) * shrink;
+  return {
+    medallion: Math.round(medallion * 100) / 100,
+    labelFont: Math.round(labelFont * 100) / 100,
+    width: Math.round(width),
+    height: Math.round(
+      medallion + labelFont * (LABEL_HEIGHT_EM + LABEL_GAP_EM) + 2 * BOX_PAD,
+    ),
+  };
+}
+
+/**
+ * How much satellites of `size` must shrink for every side to fit its
+ * region, and whether a side of three or four needs two columns to do it.
+ * One column is preferred; two are used when rows cannot clear each other.
+ */
+function fitSatellites(
+  size: SatelliteSize,
+  perSide: readonly number[],
+  regionWidth: number,
+  regionHeight: number,
+  gap: number,
+): { shrink: number; twoColumns: boolean } {
+  const oneColumn = (rows: number): number =>
+    rows === 0
+      ? Infinity
+      : Math.min(
+          regionWidth / size.width,
+          (regionHeight - (rows - 1) * gap) / (rows * size.height),
+        );
+  const twoColumns = (rows: number): number =>
+    rows < 3
+      ? oneColumn(rows)
+      : Math.min(
+          (regionWidth - gap) / (2 * size.width),
+          (regionHeight - gap) / ((rows === 3 ? 2 : 2.8) * size.height),
+        );
+  const single = Math.min(...perSide.map(oneColumn));
+  if (single >= 1) return { shrink: 1, twoColumns: false };
+  const double = Math.min(...perSide.map(twoColumns));
+  if (double >= 1) return { shrink: 1, twoColumns: true };
+  return double > single
+    ? { shrink: double, twoColumns: true }
+    : { shrink: single, twoColumns: false };
+}
+
+/** One satellite of a side: distance out from the centre column, and height. */
+interface SideSlot {
+  reach: number;
+  y: number;
+}
+
+/**
+ * One side's satellites, top to bottom. A single column bows outward in the
+ * middle; two columns put the outer rows on the inner column and the middle
+ * ones on the outer, so neighbours in height never share a column.
+ */
+function placeSide(
+  rows: number,
+  twoColumns: boolean,
+  size: SatelliteSize,
+  gap: number,
+  stageHeight: number,
+  reach: { min: number; max: number; ideal: number },
+): SideSlot[] {
+  const middle = stageHeight / 2;
+  const regionHeight = stageHeight - 2 * STAGE_EDGE;
+  if (twoColumns && rows >= 3) {
+    const pitch =
+      size.width +
+      Math.max(gap, Math.min(size.width * 0.3, reach.max - reach.min - size.width));
+    const inner = clamp(reach.ideal - pitch / 2, reach.min, reach.max - pitch);
+    const outer = inner + pitch;
+    const cleared = size.height + gap;
+    if (rows === 3) {
+      const rise = clamp(
+        cleared * 0.62,
+        cleared / 2,
+        (regionHeight - size.height) / 2,
+      );
+      return [
+        { reach: inner, y: middle - rise },
+        { reach: outer, y: middle },
+        { reach: inner, y: middle + rise },
+      ];
+    }
+    const rise = clamp(
+      cleared * 0.55,
+      size.height * 0.4,
+      (regionHeight - size.height - cleared) / 2,
+    );
+    return [
+      { reach: inner, y: middle - cleared / 2 - rise },
+      { reach: outer, y: middle - cleared / 2 },
+      { reach: outer, y: middle + cleared / 2 },
+      { reach: inner, y: middle + cleared / 2 + rise },
+    ];
   }
-  if (sideCount === 2) {
-    const ys = [29, 57];
-    const xs = isLeft ? [15, 13] : [85, 87];
-    return { x: xs[sideIndex] ?? 15, y: ys[sideIndex] ?? 44 };
+
+  const spare =
+    rows > 1 ? (regionHeight - rows * size.height) / (rows - 1) : 0;
+  const step = size.height + Math.min(spare, Math.max(gap, size.height * 0.28));
+  const bow = rows >= 3 ? size.width * 0.4 : 0;
+  return Array.from({ length: rows }, (_, row) => ({
+    reach: clamp(
+      reach.ideal +
+        bow * (Math.sin((Math.PI * row) / Math.max(1, rows - 1)) - 0.5),
+      reach.min,
+      reach.max,
+    ),
+    y: middle + (row - (rows - 1) / 2) * step,
+  }));
+}
+
+/**
+ * Places up to eight satellites around the Supervisor: even indices on her
+ * left, odd on her right, each side inside the free region between the
+ * stage's edge and the centre column (portrait and memory chip). Rows clear
+ * each other by a fixed gap, so no satellite overlaps another satellite,
+ * the portrait or the memory chip at any stage size; when a side cannot
+ * fit, every satellite shrinks, and a narrow stage drops to a denser size.
+ */
+export function layoutStage(
+  geometry: StageGeometry,
+  count: number,
+): StageLayout {
+  const { width, height, portrait, memory } = geometry;
+  const total = clamp(count, 0, MAX_SATELLITES);
+  const perSide = [Math.ceil(total / 2), Math.floor(total / 2)];
+  const columnLeft = Math.min(portrait.left, memory?.left ?? Infinity);
+  const columnRight = Math.max(
+    portrait.left + portrait.width,
+    memory ? memory.left + memory.width : -Infinity,
+  );
+  const sideWidth = Math.min(columnLeft, width - columnRight);
+  const regionHeight = height - 2 * STAGE_EDGE;
+  const unit = clamp(height / 520, 1, 3.4);
+
+  let density = width >= 760 ? 0 : width >= 520 ? 1 : 2;
+  for (;;) {
+    const full = satelliteSize(density, unit, 1);
+    const clearance = Math.max(12, Math.round(full.width * 0.16));
+    const gap = Math.max(8, Math.round(full.height * 0.12));
+    const fit = fitSatellites(
+      full,
+      perSide,
+      sideWidth - clearance - STAGE_EDGE,
+      regionHeight,
+      gap,
+    );
+    if (fit.shrink < 0.86 && density < 2) {
+      density += 1;
+      continue;
+    }
+    // Just under the exact factor, so rounding a box up cannot undo the fit.
+    const size =
+      fit.shrink >= 1
+        ? full
+        : satelliteSize(density, unit, Math.max(0.4, fit.shrink) * 0.98);
+    const reach = {
+      min: clearance + size.width / 2,
+      max: sideWidth - STAGE_EDGE - size.width / 2,
+      ideal: 0,
+    };
+    reach.ideal = clamp(
+      Math.min(0.34 * width - (columnRight - columnLeft) / 2, 0.6 * height),
+      reach.min,
+      reach.max,
+    );
+    const sides = perSide.map((rows) =>
+      placeSide(rows, fit.twoColumns, size, gap, height, reach),
+    );
+    const slots: StagePoint[] = [];
+    for (let index = 0; index < total; index += 1) {
+      const side = index % 2;
+      const slot = sides[side]![index >> 1]!;
+      slots.push({
+        x: side === 0 ? columnLeft - slot.reach : columnRight + slot.reach,
+        y: slot.y,
+      });
+    }
+    return {
+      width,
+      height,
+      box: { width: size.width, height: size.height },
+      medallion: size.medallion,
+      labelFont: size.labelFont,
+      portrait,
+      memory,
+      origin: {
+        x: portrait.left + portrait.width / 2,
+        y: portrait.top + portrait.height * 0.4,
+      },
+      slots,
+    };
   }
-  const t = sideIndex / Math.max(1, sideCount - 1);
-  const y = 20 + t * 44;
-  const bow = Math.sin(t * Math.PI) * 5.5;
-  const x = isLeft ? 16 - bow : 84 + bow;
-  return { x, y };
+}
+
+/** `point` moved the least that keeps a satellite's whole box on stage. */
+export function clampToStage(point: StagePoint, layout: StageLayout): StagePoint {
+  const halfWidth = layout.box.width / 2;
+  const halfHeight = layout.box.height / 2;
+  return {
+    x: clamp(point.x, halfWidth, Math.max(halfWidth, layout.width - halfWidth)),
+    y: clamp(point.y, halfHeight, Math.max(halfHeight, layout.height - halfHeight)),
+  };
+}
+
+/** Space kept between a dropped satellite and whatever it settles beside. */
+const DROP_GAP = 8;
+
+/**
+ * The free spot nearest `point` for a satellite's box: on stage and clear of
+ * every box in `taken`, the portrait and the memory chip. The candidates are
+ * the point itself and every spot flush against an obstacle's side, so the
+ * box moves no further than it must. `null` when the stage has no room.
+ */
+export function settleOnStage(
+  point: StagePoint,
+  taken: readonly StagePoint[],
+  layout: StageLayout,
+): StagePoint | null {
+  const halfWidth = layout.box.width / 2;
+  const halfHeight = layout.box.height / 2;
+  const obstacles: StageRect[] = taken.map((other) => ({
+    left: other.x - halfWidth,
+    top: other.y - halfHeight,
+    width: layout.box.width,
+    height: layout.box.height,
+  }));
+  obstacles.push(layout.portrait);
+  if (layout.memory) obstacles.push(layout.memory);
+
+  const xs = [point.x];
+  const ys = [point.y];
+  for (const box of obstacles) {
+    xs.push(box.left - halfWidth - DROP_GAP, box.left + box.width + halfWidth + DROP_GAP);
+    ys.push(box.top - halfHeight - DROP_GAP, box.top + box.height + halfHeight + DROP_GAP);
+  }
+
+  let best: StagePoint | null = null;
+  let bestDistance = Infinity;
+  for (const x of xs) {
+    for (const y of ys) {
+      const at = clampToStage({ x, y }, layout);
+      const distance = Math.hypot(at.x - point.x, at.y - point.y);
+      if (
+        distance < bestDistance &&
+        obstacles.every(
+          (box) =>
+            at.x + halfWidth <= box.left ||
+            at.x - halfWidth >= box.left + box.width ||
+            at.y + halfHeight <= box.top ||
+            at.y - halfHeight >= box.top + box.height,
+        )
+      ) {
+        best = at;
+        bestDistance = distance;
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * Where the speech chip of satellite `index` fits: beside its medallion,
+ * toward the Supervisor when there is room, else away from her, narrowed to
+ * the free run before the next satellite, the portrait, the memory chip or
+ * the stage's edge. `null` when neither side has room for readable text.
+ */
+export function speechChipPlacement(
+  index: number,
+  points: readonly StagePoint[],
+  layout: StageLayout,
+): SpeechChip | null {
+  const font = layout.labelFont;
+  const self = points[index];
+  if (!self || font < 10.5) return null;
+
+  const top = self.y - layout.box.height / 2 + BOX_PAD + layout.medallion * 0.16;
+  const bottom = top + font * 2.2;
+  const start = layout.medallion / 2 + 6;
+  const halfWidth = layout.box.width / 2;
+  const halfHeight = layout.box.height / 2;
+
+  const room = (toward: 1 | -1): number => {
+    const from = self.x + toward * start;
+    let run = toward === 1 ? layout.width - STAGE_EDGE - from : from - STAGE_EDGE;
+    const block = (left: number, boxTop: number, w: number, h: number) => {
+      if (boxTop >= bottom + 4 || boxTop + h <= top - 4) return;
+      if (toward === 1) {
+        if (left + w > from) run = Math.min(run, left - 6 - from);
+      } else if (left < from) {
+        run = Math.min(run, from - (left + w + 6));
+      }
+    };
+    block(
+      layout.portrait.left,
+      layout.portrait.top,
+      layout.portrait.width,
+      layout.portrait.height,
+    );
+    if (layout.memory) {
+      block(
+        layout.memory.left,
+        layout.memory.top,
+        layout.memory.width,
+        layout.memory.height,
+      );
+    }
+    for (let other = 0; other < points.length; other += 1) {
+      if (other === index) continue;
+      const point = points[other]!;
+      block(
+        point.x - halfWidth,
+        point.y - halfHeight,
+        layout.box.width,
+        layout.box.height,
+      );
+    }
+    return run;
+  };
+
+  const sides: readonly (1 | -1)[] =
+    self.x < layout.origin.x ? [1, -1] : [-1, 1];
+  for (const toward of sides) {
+    const maxWidth = Math.floor(Math.min(font * 14.4, room(toward)));
+    if (maxWidth >= font * 6.5) {
+      return { side: toward === 1 ? "right" : "left", maxWidth };
+    }
+  }
+  return null;
+}
+
+/** Where the visitor dropped each satellite, as fractions of the stage. */
+type Placement = Readonly<Record<string, StagePoint>>;
+
+const NO_PLACEMENT: Placement = {};
+const PLACEMENT_KEY: Record<StageMode, string> = {
+  live: "uruk-stage-layout-live",
+  hero: "uruk-stage-layout-hero",
+};
+const placementListeners = new Set<() => void>();
+/** Holds a placement for the session when storage refuses the write. */
+const placementFallback: Partial<Record<StageMode, string>> = {};
+
+function subscribePlacement(listener: () => void): () => void {
+  placementListeners.add(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    placementListeners.delete(listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
+function readPlacement(mode: StageMode): string {
+  try {
+    return localStorage.getItem(PLACEMENT_KEY[mode]) ?? "";
+  } catch {
+    return placementFallback[mode] ?? "";
+  }
+}
+
+function writePlacement(mode: StageMode, placement: Placement): void {
+  const raw = Object.keys(placement).length > 0 ? JSON.stringify(placement) : "";
+  placementFallback[mode] = raw;
+  try {
+    if (raw) localStorage.setItem(PLACEMENT_KEY[mode], raw);
+    else localStorage.removeItem(PLACEMENT_KEY[mode]);
+  } catch {
+    // Storage is unavailable: the placement lasts for this page only.
+  }
+  for (const listener of placementListeners) listener();
+}
+
+function parsePlacement(raw: string): Placement {
+  if (!raw) return NO_PLACEMENT;
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (typeof value !== "object" || value === null) return NO_PLACEMENT;
+    const placement: Record<string, StagePoint> = {};
+    for (const [role, point] of Object.entries(value)) {
+      const { x, y } = (point ?? {}) as Partial<StagePoint>;
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        placement[role] = { x: x as number, y: y as number };
+      }
+    }
+    return placement;
+  } catch {
+    return NO_PLACEMENT;
+  }
+}
+
+/** The visitor's saved satellite positions for `mode`, kept in step across tabs. */
+function useStoredPlacement(mode: StageMode): Placement {
+  const raw = useSyncExternalStore(
+    subscribePlacement,
+    () => readPlacement(mode),
+    () => "",
+  );
+  return useMemo(() => parsePlacement(raw), [raw]);
+}
+
+function sameRect(a: StageRect | null, b: StageRect | null): boolean {
+  if (a === null || b === null) return a === b;
+  return (
+    Math.abs(a.left - b.left) < 0.5 &&
+    Math.abs(a.top - b.top) < 0.5 &&
+    Math.abs(a.width - b.width) < 0.5 &&
+    Math.abs(a.height - b.height) < 0.5
+  );
+}
+
+/**
+ * The stage's measured size with its portrait and memory-chip boxes, read
+ * again whenever any of them resizes; `null` until the first measurement.
+ */
+function useStageGeometry(
+  mode: StageMode,
+  viewportRef: RefObject<HTMLElement | null>,
+  portraitRef: RefObject<HTMLElement | null>,
+  memoryRef: RefObject<HTMLElement | null>,
+): StageGeometry | null {
+  const [geometry, setGeometry] = useState<StageGeometry | null>(null);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport || typeof ResizeObserver === "undefined") return;
+    const portrait = portraitRef.current;
+    const memory = memoryRef.current;
+
+    const measure = () => {
+      const stage = viewport.getBoundingClientRect();
+      if (stage.width === 0 || stage.height === 0) return;
+      const within = (element: HTMLElement | null): StageRect | null => {
+        const rect = element?.getBoundingClientRect();
+        if (!rect || rect.width === 0 || rect.height === 0) return null;
+        return {
+          left: rect.left - stage.left,
+          top: rect.top - stage.top,
+          width: rect.width,
+          height: rect.height,
+        };
+      };
+      const assumed = stageGeometry(stage.width, stage.height, mode);
+      const chip = within(memory);
+      // The chip widens with its count; reserving a fixed width keeps the
+      // satellites where they are when it does.
+      const reserved = chip && Math.max(chip.width, MEMORY_MIN_WIDTH);
+      const next: StageGeometry = {
+        width: stage.width,
+        height: stage.height,
+        portrait: within(portrait) ?? assumed.portrait,
+        memory:
+          chip && reserved
+            ? {
+                ...chip,
+                left: chip.left - (reserved - chip.width) / 2,
+                width: reserved,
+              }
+            : assumed.memory,
+      };
+      setGeometry((held) =>
+        held &&
+        Math.abs(held.width - next.width) < 0.5 &&
+        Math.abs(held.height - next.height) < 0.5 &&
+        sameRect(held.portrait, next.portrait) &&
+        sameRect(held.memory, next.memory)
+          ? held
+          : next,
+      );
+    };
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    if (portrait) observer.observe(portrait);
+    if (memory) observer.observe(memory);
+    return () => observer.disconnect();
+  }, [mode, viewportRef, portraitRef, memoryRef]);
+
+  return geometry;
 }
 
 const SPRING_BODY = { stiffness: 155, damping: 19, mass: 0.8 };
@@ -245,23 +817,23 @@ const MINI_GESTURES: readonly MiniGestureKind[] = ["hop", "wave", "nod"];
 function leadGestureAnimate(gesture: LeadGestureState | null, hovered: boolean) {
   if (!gesture) {
     return {
-      y: hovered ? [0, -10, -5] : [0, -7, 0],
+      y: hovered ? [0, -8, -4] : [0, -6, 0],
       rotate: hovered ? [0, -1.6, 1.6, 0] : 0,
-      scale: hovered ? 1.032 : 1,
+      scale: hovered ? 1.02 : 1,
     };
   }
   switch (gesture.kind) {
     case "cheer":
       return {
-        y: [0, -14, -2, -9, 0],
-        rotate: [0, -6.5, 6.5, -3.5, 0],
-        scale: [1, 1.055, 0.99, 1.03, 1],
+        y: [0, -10, -2, -6, 0],
+        rotate: [0, -5, 5, -2.5, 0],
+        scale: [1, 1.035, 0.99, 1.02, 1],
       };
     case "eureka":
       return {
-        y: [0, -18, 2, -6, 0],
+        y: [0, -12, 2, -4, 0],
         rotate: [0, 3.2, -2.4, 0],
-        scale: [1, 1.065, 0.985, 1.015, 1],
+        scale: [1, 1.04, 0.99, 1.01, 1],
       };
     case "nod":
       return {
@@ -283,39 +855,41 @@ function miniGestureAnimate(
   isThinking: boolean,
   isSelected: boolean,
   isHovered: boolean,
+  isDragging: boolean,
 ) {
-  const baseScale = isHovered ? 1.15 : isSelected ? 1.09 : 1;
+  if (isDragging) return { y: 0, rotate: 0, scale: 1.06 };
+  const baseScale = isHovered ? 1.08 : isSelected ? 1.04 : 1;
   if (!gesture) {
     return {
-      y: isHovered ? -7 : [0, isThinking ? -7 : -4.5, 0],
-      rotate: isHovered ? [0, -5, 5, 0] : 0,
+      y: isHovered ? -4 : [0, isThinking ? -5 : -3, 0],
+      rotate: isHovered ? [0, -4, 4, 0] : 0,
       scale: baseScale,
     };
   }
   switch (gesture.kind) {
     case "hop":
       return {
-        y: [0, -16, 3, -8, 0],
-        rotate: [0, -8, 8, -3, 0],
+        y: [0, -10, 2, -5, 0],
+        rotate: [0, -6, 6, -2, 0],
         scale: [
           baseScale,
-          baseScale * 1.14,
-          baseScale * 0.94,
-          baseScale * 1.05,
+          baseScale * 1.08,
+          baseScale * 0.96,
+          baseScale * 1.03,
           baseScale,
         ],
       };
     case "wave":
       return {
-        y: [0, -8, -4, -7, 0],
-        rotate: [0, -12, 12, -8, 5, 0],
-        scale: [baseScale, baseScale * 1.08, baseScale * 1.04, baseScale],
+        y: [0, -6, -3, -5, 0],
+        rotate: [0, -10, 10, -6, 4, 0],
+        scale: [baseScale, baseScale * 1.05, baseScale * 1.02, baseScale],
       };
     case "nod":
       return {
-        y: [0, 6, -3, 6, 0],
+        y: [0, 5, -2, 5, 0],
         rotate: [0, 4, -2, 4, 0],
-        scale: [baseScale, baseScale * 1.05, baseScale],
+        scale: [baseScale, baseScale * 1.04, baseScale],
       };
   }
 }
@@ -329,17 +903,22 @@ function gestureSparkSymbol(kind: MiniGestureKind): string {
 /**
  * Isolated, memoized satellite with its own randomized blink timer. It acts
  * out what the run recorded (`received`, `stored`) and what the visitor does
- * to it (hover, click); on the homepage (`autonomous`) it also gestures now
- * and then, which claims no run activity and sends nothing.
+ * to it (hover, click, drag); on the homepage (`autonomous`) it also gestures
+ * now and then, which claims no run activity and sends nothing. The button
+ * is the satellite's fixed box; only the figure inside it moves.
  */
 const MiniSatellite = memo(function MiniSatellite({
   worker,
   index,
-  pos,
+  x,
+  y,
   isSelected,
   isHovered,
   isThinking,
+  isDragging,
   liveSpeech,
+  chipSide,
+  chipWidth,
   received,
   stored,
   autonomous,
@@ -350,14 +929,22 @@ const MiniSatellite = memo(function MiniSatellite({
   onSelect,
   onHover,
   onAutonomousGesture,
+  onDragMove,
+  onDragEnd,
 }: {
   worker: StageMember;
   index: number;
-  pos: { x: number; y: number };
+  /** Centre of the satellite's box, in stage pixels. */
+  x: number;
+  y: number;
   isSelected: boolean;
   isHovered: boolean;
   isThinking: boolean;
+  isDragging: boolean;
   liveSpeech: string | null;
+  /** Side and width the speech chip fits in; `null` side hides it. */
+  chipSide: SpeechChip["side"] | null;
+  chipWidth: number;
   /** A hand-off from the supervisor that just landed on this agent. */
   received: ActionPulse | null;
   /** Records this agent just committed to shared memory. */
@@ -369,12 +956,26 @@ const MiniSatellite = memo(function MiniSatellite({
   miniEyeX: MotionValue<number>;
   miniEyeY: MotionValue<number>;
   onSelect: (role: string) => void;
-  onHover: (role: string | null, pos?: { x: number; y: number }) => void;
+  onHover: (role: string | null, x?: number, y?: number) => void;
   onAutonomousGesture: (role: string) => void;
+  /** The box centre the pointer is dragging this satellite to. */
+  onDragMove: (role: string, x: number, y: number) => void;
+  /** The drag ended at this centre; `commit` is false when it was cancelled. */
+  onDragEnd: (role: string, x: number, y: number, commit: boolean) => void;
 }) {
   const [blinking, setBlinking] = useState(false);
   const [gesture, setGesture] = useState<MiniGestureState | null>(null);
   const seqRef = useRef(0);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    moved: boolean;
+  } | null>(null);
+  /** Set when a press ended a drag, so the click it also fires is ignored. */
+  const draggedRef = useRef(false);
 
   useEffect(() => {
     const reducedMotion =
@@ -452,6 +1053,10 @@ const MiniSatellite = memo(function MiniSatellite({
   }, [autonomous, index, onAutonomousGesture, worker.role]);
 
   const handleClick = () => {
+    if (draggedRef.current) {
+      draggedRef.current = false;
+      return;
+    }
     seqRef.current += 1;
     const seq = seqRef.current;
     setGesture({ kind: Math.random() < 0.5 ? "hop" : "wave", seq });
@@ -461,13 +1066,68 @@ const MiniSatellite = memo(function MiniSatellite({
     onSelect(worker.role);
   };
 
+  const handlePointerDown = (event: React.PointerEvent<HTMLButtonElement>) => {
+    draggedRef.current = false;
+    // Dragging is for a mouse or pen on a fine-pointer device only.
+    if (
+      event.button !== 0 ||
+      event.pointerType === "touch" ||
+      (typeof window.matchMedia === "function" &&
+        window.matchMedia("(pointer: coarse)").matches)
+    ) {
+      return;
+    }
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: x,
+      originY: y,
+      moved: false,
+    };
+    // Capture keeps the drag alive when the pointer outruns the satellite.
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+
+  const handlePointerMove = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    if (!drag.moved) {
+      if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+      drag.moved = true;
+    }
+    onDragMove(worker.role, drag.originX + dx, drag.originY + dy);
+  };
+
+  const endDrag = (
+    event: React.PointerEvent<HTMLButtonElement>,
+    commit: boolean,
+  ) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    if (!drag.moved) return;
+    draggedRef.current = true;
+    onDragEnd(
+      worker.role,
+      drag.originX + event.clientX - drag.startX,
+      drag.originY + event.clientY - drag.startY,
+      commit,
+    );
+  };
+
   // The visitor's click outranks a run event, which outranks idle bobbing.
   const eventGesture: MiniGestureState | null = received
     ? { kind: "hop", seq: received.seq }
     : stored
       ? { kind: "nod", seq: stored.seq }
       : null;
-  const activeGesture = gesture ?? eventGesture;
+  const activeGesture = isDragging ? null : (gesture ?? eventGesture);
 
   const mood: MiniMood =
     activeGesture?.kind === "hop" || isHovered
@@ -476,43 +1136,46 @@ const MiniSatellite = memo(function MiniSatellite({
         ? "excited"
         : "idle";
   const isWaving = isHovered || gesture?.kind === "wave";
-  const isLeftSide = pos.x < 50;
 
   return (
-    <div
-      className={`stage-mini-slot stage-mini-slot--${index}`}
-      style={{
-        left: `${pos.x}%`,
-        top: `${pos.y}%`,
-      }}
+    <m.button
+      type="button"
+      className={`stage-mini-agent${isSelected ? " is-selected" : ""}${isThinking ? " is-thinking" : ""}${isDragging ? " is-dragging" : ""}`}
+      style={
+        {
+          "--mini-accent": worker.accentHex,
+          "--x": `${x}px`,
+          "--y": `${y}px`,
+        } as React.CSSProperties
+      }
+      aria-label={`Inspect ${worker.label}`}
+      aria-pressed={isSelected}
+      onMouseEnter={() => onHover(worker.role, x, y)}
+      onMouseLeave={() => onHover(null)}
+      onClick={handleClick}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={(event) => endDrag(event, true)}
+      onPointerCancel={(event) => endDrag(event, false)}
     >
-      <m.button
-        type="button"
-        className={`stage-mini-agent${isSelected ? " is-selected" : ""}${isThinking ? " is-thinking" : ""}`}
-        style={
-          {
-            "--mini-accent": worker.accentHex,
-            rotateY: miniRotateY,
-            rotateX: miniRotateX,
-            transformPerspective: 650,
-          } as React.CSSProperties
-        }
-        aria-label={`Inspect ${worker.label}`}
-        aria-pressed={isSelected}
-        onMouseEnter={() => onHover(worker.role, pos)}
-        onMouseLeave={() => onHover(null)}
-        onClick={handleClick}
+      <m.span
+        className="stage-mini-body"
+        style={{
+          rotateY: miniRotateY,
+          rotateX: miniRotateX,
+          transformPerspective: 650,
+        }}
         animate={miniGestureAnimate(
           activeGesture,
           isThinking,
           isSelected,
           isHovered,
+          isDragging,
         )}
-        whileTap={{ scale: 0.92 }}
         transition={
           activeGesture
             ? { duration: 0.72, ease: [0.22, 1, 0.36, 1] }
-            : isHovered
+            : isHovered || isDragging
               ? {
                   rotate: { duration: 0.55, ease: "easeInOut" },
                   scale: SPRING_CONTROL,
@@ -529,7 +1192,7 @@ const MiniSatellite = memo(function MiniSatellite({
                 }
         }
       >
-        {(gesture || isHovered) && (
+        {(gesture || isHovered) && !isDragging && (
           <m.span
             key={gesture?.seq ?? `hover-${worker.role}`}
             className="stage-gesture-spark"
@@ -544,16 +1207,6 @@ const MiniSatellite = memo(function MiniSatellite({
           >
             {gesture ? gestureSparkSymbol(gesture.kind) : "♪"}
           </m.span>
-        )}
-
-        {/* Live speech chip while this satellite is actively running work */}
-        {liveSpeech && (
-          <span
-            className={`stage-live-chip ${isLeftSide ? "stage-live-chip--right" : "stage-live-chip--left"}`}
-            aria-hidden="true"
-          >
-            {liveSpeech}
-          </span>
         )}
 
         <span className="stage-mini-core">
@@ -594,18 +1247,195 @@ const MiniSatellite = memo(function MiniSatellite({
           )}
         </span>
         <span className="stage-mini-label">
-          <span
-            className="stage-mini-dot"
-            style={{ backgroundColor: worker.accentHex }}
-            aria-hidden="true"
-          />
           {worker.code && (
             <span className="stage-mini-code">{worker.code}</span>
           )}
-          <span>{worker.label}</span>
+          <span className="stage-mini-name">{worker.label}</span>
         </span>
-      </m.button>
-    </div>
+      </m.span>
+
+      {/* What this satellite is working on, where it covers no one else */}
+      {liveSpeech && chipSide && !isDragging && (
+        <span
+          className={`stage-live-chip stage-live-chip--${chipSide}`}
+          style={{ maxWidth: chipWidth }}
+          aria-hidden="true"
+        >
+          {liveSpeech}
+        </span>
+      )}
+    </m.button>
+  );
+});
+
+/**
+ * The satellites and their tethers. It owns the drag in progress, so moving
+ * one satellite redraws only it and its tether, not the whole stage.
+ */
+const StageOrbit = memo(function StageOrbit({
+  workers,
+  layout,
+  positions,
+  selectedRole,
+  hoveredRole,
+  isLive,
+  autonomous,
+  signals,
+  receivedByRole,
+  storedByRole,
+  miniRotateY,
+  miniRotateX,
+  miniEyeX,
+  miniEyeY,
+  onSelect,
+  onHover,
+  onAutonomousGesture,
+  onPlace,
+}: {
+  workers: readonly StageMember[];
+  layout: StageLayout;
+  /** Box centre per role, in stage pixels. */
+  positions: ReadonlyMap<string, StagePoint>;
+  selectedRole: string;
+  hoveredRole: string | null;
+  isLive: boolean;
+  autonomous: boolean;
+  signals: readonly TetherSignal[];
+  receivedByRole: Readonly<Record<string, ActionPulse>>;
+  storedByRole: Readonly<Record<string, ActionPulse>>;
+  miniRotateY: MotionValue<number>;
+  miniRotateX: MotionValue<number>;
+  miniEyeX: MotionValue<number>;
+  miniEyeY: MotionValue<number>;
+  onSelect: (role: string) => void;
+  onHover: (role: string | null, x?: number, y?: number) => void;
+  onAutonomousGesture: (role: string) => void;
+  /** The visitor dropped `role` at this box centre. */
+  onPlace: (role: string, point: StagePoint) => void;
+}) {
+  const [drag, setDrag] = useState<{ role: string; point: StagePoint } | null>(
+    null,
+  );
+
+  const handleDragMove = useCallback(
+    (role: string, x: number, y: number) => {
+      setDrag({ role, point: clampToStage({ x, y }, layout) });
+    },
+    [layout],
+  );
+  const handleDragEnd = useCallback(
+    (role: string, x: number, y: number, commit: boolean) => {
+      setDrag(null);
+      if (commit) onPlace(role, clampToStage({ x, y }, layout));
+    },
+    [layout, onPlace],
+  );
+
+  const points = workers.map((worker) =>
+    drag?.role === worker.role ? drag.point : positions.get(worker.role)!,
+  );
+  // A tether ends at its satellite's medallion, which sits above the label.
+  const medallionLift =
+    (layout.labelFont * (LABEL_HEIGHT_EM + LABEL_GAP_EM)) / 2;
+
+  return (
+    <>
+      {/* Quiet tethers; one brightens for its selected or hovered agent */}
+      <svg
+        className="stage-tethers"
+        viewBox={`0 0 ${layout.width} ${layout.height}`}
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        {workers.map((worker, index) => {
+          const lit =
+            selectedRole === worker.role ||
+            hoveredRole === worker.role ||
+            drag?.role === worker.role ||
+            signals.some((signal) => signal.role === worker.role);
+          return (
+            <line
+              key={worker.role}
+              className={`stage-tether${lit ? " is-lit" : ""}`}
+              style={{ "--mini-accent": worker.accentHex } as React.CSSProperties}
+              x1={layout.origin.x}
+              y1={layout.origin.y}
+              x2={points[index]!.x}
+              y2={points[index]!.y - medallionLift}
+            />
+          );
+        })}
+
+        {/* A hand-off travelling from the supervisor to its worker */}
+        {signals.map((signal) => {
+          const to =
+            points[workers.findIndex((worker) => worker.role === signal.role)];
+          if (!to) return null;
+          return (
+            <m.line
+              key={signal.seq}
+              className="stage-signal"
+              x1={layout.origin.x}
+              y1={layout.origin.y}
+              x2={to.x}
+              y2={to.y - medallionLift}
+              stroke={accentFor(signal.role)}
+              initial={{ pathLength: 0.16, pathOffset: 0, opacity: 0 }}
+              animate={{ pathOffset: 0.84, opacity: [0, 1, 1, 0.3] }}
+              transition={{
+                duration: SIGNAL_TRAVEL_MS / 1000,
+                ease: [0.45, 0, 0.25, 1],
+              }}
+            />
+          );
+        })}
+      </svg>
+
+      <div className="stage-orbit-layer">
+        {workers.map((worker, index) => {
+          const isThinking = isLive && worker.state === "thinking";
+          const chip = isThinking
+            ? speechChipPlacement(index, points, layout)
+            : null;
+          return (
+            <MiniSatellite
+              key={worker.role}
+              worker={worker}
+              index={index}
+              x={points[index]!.x}
+              y={points[index]!.y}
+              isSelected={selectedRole === worker.role}
+              isHovered={hoveredRole === worker.role}
+              isThinking={isThinking}
+              isDragging={drag?.role === worker.role}
+              liveSpeech={
+                chip
+                  ? shortSpeech(
+                      worker.reasoningPreview?.split(/\r?\n/, 1)[0] ??
+                        worker.activity,
+                      32,
+                    )
+                  : null
+              }
+              chipSide={chip?.side ?? null}
+              chipWidth={chip?.maxWidth ?? 0}
+              received={receivedByRole[worker.role] ?? null}
+              stored={storedByRole[worker.role] ?? null}
+              autonomous={autonomous}
+              miniRotateY={miniRotateY}
+              miniRotateX={miniRotateX}
+              miniEyeX={miniEyeX}
+              miniEyeY={miniEyeY}
+              onSelect={onSelect}
+              onHover={onHover}
+              onAutonomousGesture={onAutonomousGesture}
+              onDragMove={handleDragMove}
+              onDragEnd={handleDragEnd}
+            />
+          );
+        })}
+      </div>
+    </>
   );
 });
 
@@ -646,7 +1476,7 @@ export function ResearcherStage({
   onMove,
 }: {
   snapshot?: RunSnapshot | null;
-  mode?: "hero" | "live";
+  mode?: StageMode;
   onMove?: (move: WorkMove) => void;
 }) {
   const isLive = Boolean(snapshot);
@@ -655,12 +1485,9 @@ export function ResearcherStage({
     [snapshot],
   );
   const workers = useMemo(
-    () => members.filter((m) => m.role !== "supervisor"),
+    () =>
+      members.filter((m) => m.role !== "supervisor").slice(0, MAX_SATELLITES),
     [members],
-  );
-  const liveExchanges = useMemo(
-    () => (snapshot && mode === "live" ? deriveSnapshotExchanges(snapshot) : []),
-    [mode, snapshot],
   );
 
   const [selectedRole, setSelectedRole] = useState<string>("supervisor");
@@ -678,16 +1505,14 @@ export function ResearcherStage({
   const [memoryPulse, setMemoryPulse] = useState<ActionPulse | null>(null);
   const reduceMotion = useReducedMotion();
 
-  // Inline iMessage-style reasoning drawer state (live mode only)
+  // Inline reasoning drawer (live runs only). Its thread stays mounted until
+  // the close has finished, and is not fetched before the first open.
   const [thinkingOpen, setThinkingOpen] = useState(false);
-  const [reasoningState, setReasoningState] = useState<{
-    taskId: string | null;
-    status: "idle" | "loading" | "ready" | "error";
-    traces: ReasoningTrace[];
-  }>({ taskId: null, status: "idle", traces: [] });
+  const [drawerHeld, setDrawerHeld] = useState(false);
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const characterFrameRef = useRef<HTMLDivElement | null>(null);
+  const memoryRef = useRef<HTMLDivElement | null>(null);
   const prevAgentsRef = useRef<readonly AgentPanel[] | null>(null);
   const cachedRectsRef = useRef<{
     eyeOriginX: number;
@@ -706,25 +1531,42 @@ export function ResearcherStage({
     members.find((m) => m.role === selectedRole) ?? members[0]!;
   const anyThinking = isLive && members.some((m) => m.state === "thinking");
 
-  const positionedWorkers = useMemo(
-    () =>
-      workers.slice(0, 8).map((worker, index, arr) => ({
-        worker,
-        index,
-        pos: orbitPosition(index, arr.length),
-      })),
-    [workers],
+  const geometry = useStageGeometry(
+    mode,
+    viewportRef,
+    characterFrameRef,
+    memoryRef,
   );
-
-  const posByRole = useMemo(
-    () =>
-      new Map(positionedWorkers.map(({ worker, pos }) => [worker.role, pos])),
-    [positionedWorkers],
+  const layout = useMemo(
+    () => layoutStage(geometry ?? NOMINAL_STAGE[mode], workers.length),
+    [geometry, mode, workers.length],
   );
-  const posByRoleRef = useRef(posByRole);
+  const placement = useStoredPlacement(mode);
+  // Satellites the visitor left alone keep their slots, which never overlap;
+  // each dropped one then settles on the free spot nearest where it was left,
+  // so a drop or a smaller stage never stacks one satellite on another.
+  const positions = useMemo(() => {
+    const byRole = new Map<string, StagePoint>();
+    workers.forEach((worker, index) => {
+      if (!placement[worker.role]) byRole.set(worker.role, layout.slots[index]!);
+    });
+    workers.forEach((worker, index) => {
+      const moved = placement[worker.role];
+      if (!moved) return;
+      const dropped = { x: moved.x * layout.width, y: moved.y * layout.height };
+      byRole.set(
+        worker.role,
+        settleOnStage(dropped, [...byRole.values()], layout) ??
+          layout.slots[index]!,
+      );
+    });
+    return byRole;
+  }, [workers, placement, layout]);
+  const hasMoved = workers.some((worker) => placement[worker.role]);
+  const stageRef = useRef({ layout, positions });
   useEffect(() => {
-    posByRoleRef.current = posByRole;
-  }, [posByRole]);
+    stageRef.current = { layout, positions };
+  }, [layout, positions]);
   const storedRecords = useMemo(
     () => snapshot?.agents.reduce((sum, panel) => sum + panel.records, 0) ?? 0,
     [snapshot],
@@ -741,14 +1583,12 @@ export function ResearcherStage({
   const smoothGazeX = useSpring(gazeNormX, SPRING_EYE);
   const smoothGazeY = useSpring(gazeNormY, SPRING_EYE);
 
-  const characterX = useTransform(smoothX, [-1, 1], [-16, 16]);
-  const characterY = useTransform(smoothY, [-1, 1], [-9, 9]);
+  const characterX = useTransform(smoothX, [-1, 1], [-8, 8]);
+  const characterY = useTransform(smoothY, [-1, 1], [-5, 5]);
   const characterRotateY = useTransform(smoothGazeX, [-1, 1], [-13, 13]);
   const characterRotateX = useTransform(smoothGazeY, [-1, 1], [7, -7]);
   const characterRotateZ = useTransform(smoothX, [-1, 1], [-2.5, 2.5]);
 
-  const orbitShiftX = useTransform(smoothX, [-1, 1], [-10, 10]);
-  const orbitShiftY = useTransform(smoothY, [-1, 1], [-7, 7]);
   const miniRotateY = useTransform(smoothGazeX, [-1, 1], [-14, 14]);
   const miniRotateX = useTransform(smoothGazeY, [-1, 1], [9, -9]);
 
@@ -758,16 +1598,32 @@ export function ResearcherStage({
   const miniEyeX = useTransform(smoothGazeX, [-1, 1], [-3.1, 3.1]);
   const miniEyeY = useTransform(smoothGazeY, [-1, 1], [-1.7, 2.0]);
 
-  const glanceAtPosition = useCallback(
-    (pos: { x: number; y: number }) => {
-      const gx = pos.x < 50 ? -0.9 : 0.9;
-      const gy = Math.max(-0.65, Math.min(0.75, (pos.y - 34) / 34));
+  /** Turns the supervisor toward a point on stage, `strength` of the way. */
+  const glanceAt = useCallback(
+    (x: number, y: number, strength: number) => {
+      const { layout: stage } = stageRef.current;
+      const eyeLine = stage.portrait.top + stage.portrait.height * 0.2;
+      const gx = (x < stage.origin.x ? -1 : 1) * strength;
+      const gy = clamp(
+        (y - eyeLine) / (stage.height * 0.34),
+        -0.72 * strength,
+        0.83 * strength,
+      );
       gazeNormX.set(gx);
       gazeNormY.set(gy);
+      return { gx, gy };
+    },
+    [gazeNormX, gazeNormY],
+  );
+
+  /** A deliberate glance: the supervisor's body leans with her eyes. */
+  const glanceAtPosition = useCallback(
+    (x: number, y: number) => {
+      const { gx, gy } = glanceAt(x, y, 0.9);
       pointerX.set(gx * 0.65);
       pointerY.set(gy * 0.55);
     },
-    [gazeNormX, gazeNormY, pointerX, pointerY],
+    [glanceAt, pointerX, pointerY],
   );
 
   /** Runs `task` after `ms`, cancelled if the stage unmounts first. */
@@ -861,42 +1717,6 @@ export function ResearcherStage({
       );
     }
   }, [snapshot, onMove, later, reduceMotion]);
-
-  // Fetch full provider reasoning on demand when the inline thinking drawer is open
-  useEffect(() => {
-    if (!isLive || !snapshot || !thinkingOpen) return;
-    const taskId = activeMember.linkedTaskId;
-    if (!taskId) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- sync empty task state
-      setReasoningState({ taskId: null, status: "ready", traces: [] });
-      return;
-    }
-
-    let cancelled = false;
-    setReasoningState((prev) => ({
-      taskId,
-      status: prev.taskId === taskId && prev.traces.length > 0 ? "ready" : "loading",
-      traces: prev.taskId === taskId ? prev.traces : [],
-    }));
-
-    fetchTaskReasoning(snapshot.run.id, taskId)
-      .then((detail) => {
-        if (cancelled) return;
-        setReasoningState({
-          taskId,
-          status: "ready",
-          traces: detail.reasoning,
-        });
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setReasoningState({ taskId, status: "error", traces: [] });
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isLive, snapshot, thinkingOpen, activeMember.linkedTaskId]);
 
   // Zero-reflow cached rects + global pointer tracking (skipped on touch-only phones)
   useEffect(() => {
@@ -1079,30 +1899,38 @@ export function ResearcherStage({
   // A homepage satellite's own gesture draws the supervisor's glance.
   const handleSatelliteAutonomousGesture = useCallback(
     (role: string) => {
-      const pos = posByRoleRef.current.get(role);
+      const pos = stageRef.current.positions.get(role);
       if (!pos || Date.now() - lastPointerMoveRef.current <= 2400) return;
-      gazeNormX.set(pos.x < 50 ? -0.78 : 0.78);
-      gazeNormY.set(Math.max(-0.5, Math.min(0.6, (pos.y - 36) / 36)));
+      glanceAt(pos.x, pos.y, 0.78);
     },
-    [gazeNormX, gazeNormY],
+    [glanceAt],
   );
 
   const handleSatelliteHover = useCallback(
-    (role: string | null, pos?: { x: number; y: number }) => {
+    (role: string | null, x?: number, y?: number) => {
       setHoveredRole(role);
-      if (role && pos) {
-        glanceAtPosition(pos);
+      if (role && x !== undefined && y !== undefined) {
+        glanceAtPosition(x, y);
       }
     },
     [glanceAtPosition],
   );
 
+  const openThinking = useCallback(() => {
+    setDrawerHeld(true);
+    setThinkingOpen(true);
+  }, []);
+
+  const closeThinking = useCallback(() => setThinkingOpen(false), []);
+
+  const releaseDrawer = useCallback((open: boolean) => {
+    if (!open) setDrawerHeld(false);
+  }, []);
+
   const selectRole = useCallback(
-    (role: string, openDrawer = false) => {
+    (role: string) => {
       setSelectedRole(role);
-      if (isLive && openDrawer) {
-        setThinkingOpen(true);
-      }
+      if (isLive) openThinking();
       gestureSeqRef.current += 1;
       const seq = gestureSeqRef.current;
 
@@ -1113,20 +1941,38 @@ export function ResearcherStage({
         gazeNormX.set(0);
         gazeNormY.set(0);
         setLeadGesture({ kind, seq });
-        window.setTimeout(() => {
-          setLeadGesture((cur) => (cur?.seq === seq ? null : cur));
-        }, 920);
+        later(920, () =>
+          setLeadGesture((cur) => (cur?.seq === seq ? null : cur)),
+        );
       } else {
-        const hit = positionedWorkers.find((w) => w.worker.role === role);
-        if (hit) glanceAtPosition(hit.pos);
+        const pos = stageRef.current.positions.get(role);
+        if (pos) glanceAtPosition(pos.x, pos.y);
         setLeadGesture({ kind: "nod", seq });
-        window.setTimeout(() => {
-          setLeadGesture((cur) => (cur?.seq === seq ? null : cur));
-        }, 880);
+        later(880, () =>
+          setLeadGesture((cur) => (cur?.seq === seq ? null : cur)),
+        );
       }
     },
-    [gazeNormX, gazeNormY, glanceAtPosition, isLive, positionedWorkers],
+    [gazeNormX, gazeNormY, glanceAtPosition, isLive, later, openThinking],
   );
+
+  const handlePlace = useCallback(
+    (role: string, point: StagePoint) => {
+      const { layout: stage } = stageRef.current;
+      writePlacement(mode, {
+        ...parsePlacement(readPlacement(mode)),
+        [role]: {
+          x: Math.round((point.x / stage.width) * 1e4) / 1e4,
+          y: Math.round((point.y / stage.height) * 1e4) / 1e4,
+        },
+      });
+    },
+    [mode],
+  );
+
+  const resetLayout = useCallback(() => {
+    writePlacement(mode, NO_PLACEMENT);
+  }, [mode]);
 
   const leadHovered = hoveredRole === "supervisor";
   const leadHappyEyes = leadGesture?.kind === "cheer";
@@ -1142,22 +1988,12 @@ export function ResearcherStage({
     hoveredRole !== null ||
     anyThinking;
 
-  // Build fallback preview bubble when full trace is still loading or provider only emitted preview
-  const previewTrace: ReasoningTrace[] = useMemo(() => {
-    if (!activeMember.reasoningPreview) return [];
-    return [
-      {
-        started_at: snapshot?.run.updated_at ?? "",
-        finished_at: null,
-        model: null,
-        content: activeMember.reasoningPreview,
-        streaming: activeMember.state === "thinking",
-      },
-    ];
-  }, [activeMember.reasoningPreview, activeMember.state, snapshot?.run.updated_at]);
-
-  const displayedTraces =
-    reasoningState.traces.length > 0 ? reasoningState.traces : previewTrace;
+  const noReasoning = (
+    <p className="micro stage-thinking-empty">
+      {activeMember.activity} No provider reasoning trace has been recorded yet
+      for {activeMember.label}.
+    </p>
+  );
 
   return (
     <LazyMotion features={domAnimation} strict>
@@ -1165,21 +2001,26 @@ export function ResearcherStage({
         <section
           className={`researcher-stage${mode === "hero" ? " researcher-stage--hero" : " researcher-stage--live"}`}
           aria-label="Interactive research team"
-          style={
-            {
-              "--stage-accent": activeMember.accentHex,
-            } as React.CSSProperties
-          }
         >
-          <div className="researcher-stage-viewport" ref={viewportRef}>
-            {/* Subtle orbital tracks (no glow) */}
-            <div className="stage-ring stage-ring--inner" aria-hidden="true" />
-            <div className="stage-ring stage-ring--outer" aria-hidden="true" />
-
+          <div
+            className="researcher-stage-viewport"
+            ref={viewportRef}
+            data-ready={geometry ? "" : undefined}
+            data-labels={layout.labelFont > 0 ? undefined : "off"}
+            style={
+              {
+                "--sat-w": `${layout.box.width}px`,
+                "--sat-h": `${layout.box.height}px`,
+                "--sat-medallion": `${layout.medallion}px`,
+                "--sat-font": `${layout.labelFont}px`,
+              } as React.CSSProperties
+            }
+          >
             {/* Shared memory (run view): rises when an agent commits records */}
             {mode === "live" && (
               <div
                 className={`stage-memory${memoryPulse ? " is-receiving" : ""}`}
+                ref={memoryRef}
               >
                 <StorageGlyph className="stage-memory-icon" />
                 <span>Shared memory</span>
@@ -1204,161 +2045,86 @@ export function ResearcherStage({
               </div>
             )}
 
-            {/* Orbital tethers; a hand-off lights its tether as it travels */}
-            <svg
-              className="stage-tethers"
-              viewBox="0 0 100 100"
-              preserveAspectRatio="none"
-              aria-hidden="true"
-            >
-              {positionedWorkers.map(({ worker, pos }) => {
-                const isSelected = selectedRole === worker.role;
-                const isHovered = hoveredRole === worker.role;
-                const isThinking = isLive && worker.state === "thinking";
-                const lit =
-                  isSelected ||
-                  isHovered ||
-                  signals.some((signal) => signal.role === worker.role);
-                return (
-                  <line
-                    key={worker.role}
-                    x1="50"
-                    y1="44"
-                    x2={pos.x}
-                    y2={pos.y}
-                    stroke={worker.accentHex}
-                    strokeWidth={lit ? "0.52" : isThinking ? "0.42" : "0.24"}
-                    strokeDasharray={lit || isThinking ? undefined : "1.2 1.2"}
-                    strokeOpacity={lit ? 0.8 : isThinking ? 0.58 : 0.24}
-                  />
-                );
-              })}
+            <StageOrbit
+              workers={workers}
+              layout={layout}
+              positions={positions}
+              selectedRole={selectedRole}
+              hoveredRole={hoveredRole}
+              isLive={isLive}
+              autonomous={mode === "hero"}
+              signals={signals}
+              receivedByRole={receivedByRole}
+              storedByRole={storedByRole}
+              miniRotateY={miniRotateY}
+              miniRotateX={miniRotateX}
+              miniEyeX={miniEyeX}
+              miniEyeY={miniEyeY}
+              onSelect={selectRole}
+              onHover={handleSatelliteHover}
+              onAutonomousGesture={handleSatelliteAutonomousGesture}
+              onPlace={handlePlace}
+            />
 
-              {/* A hand-off travelling from the supervisor to its worker */}
-              {signals.map((signal) => {
-                const to = posByRole.get(signal.role);
-                if (!to) return null;
-                return (
-                  <m.line
-                    key={signal.seq}
-                    className="stage-signal"
-                    x1="50"
-                    y1="44"
-                    x2={to.x}
-                    y2={to.y}
-                    stroke={accentFor(signal.role)}
-                    strokeWidth="1.3"
-                    strokeLinecap="round"
-                    initial={{ pathLength: 0.16, pathOffset: 0, opacity: 0 }}
-                    animate={{ pathOffset: 0.84, opacity: [0, 1, 1, 0.3] }}
-                    transition={{
-                      duration: SIGNAL_TRAVEL_MS / 1000,
-                      ease: [0.45, 0, 0.25, 1],
-                    }}
-                  />
-                );
-              })}
-            </svg>
-
-            {/* Orbiting gender-swapped sci-fi satellite specialists (01–06) */}
-            <m.div
-              className="stage-orbit-layer"
-              style={{ x: orbitShiftX, y: orbitShiftY }}
+            {/* The Supervisor (00): a fixed box; only the figure in it moves */}
+            <m.button
+              type="button"
+              className="stage-character-hit"
+              aria-label="Focus Supervisor"
+              onMouseEnter={() => setHoveredRole("supervisor")}
+              onMouseLeave={() =>
+                setHoveredRole((cur) => (cur === "supervisor" ? null : cur))
+              }
+              onClick={() => selectRole("supervisor")}
             >
-              {positionedWorkers.map(({ worker, index, pos }) => {
-                const isThinking = isLive && worker.state === "thinking";
-                const liveSpeech = isThinking
-                  ? shortSpeech(
-                      worker.reasoningPreview?.split(/\r?\n/, 1)[0] ??
-                        worker.activity,
-                      28,
-                    )
-                  : null;
-                return (
-                  <MiniSatellite
-                    key={worker.role}
-                    worker={worker}
-                    index={index}
-                    pos={pos}
-                    isSelected={selectedRole === worker.role}
-                    isHovered={hoveredRole === worker.role}
-                    isThinking={isThinking}
-                    liveSpeech={liveSpeech}
-                    received={receivedByRole[worker.role] ?? null}
-                    stored={storedByRole[worker.role] ?? null}
-                    autonomous={mode === "hero"}
-                    miniRotateY={miniRotateY}
-                    miniRotateX={miniRotateX}
-                    miniEyeX={miniEyeX}
-                    miniEyeY={miniEyeY}
-                    onSelect={(role) => selectRole(role, true)}
-                    onHover={handleSatelliteHover}
-                    onAutonomousGesture={handleSatelliteAutonomousGesture}
-                  />
-                );
-              })}
-            </m.div>
-
-            {/* Central Gender-Swapped Chief Scientist Supervisor (00) */}
-            <m.div
-              className="stage-character-anchor"
-              style={{
-                x: characterX,
-                y: characterY,
-                rotateY: characterRotateY,
-                rotateX: characterRotateX,
-                rotateZ: characterRotateZ,
-                transformPerspective: 900,
-              }}
-            >
-              <m.button
-                type="button"
-                className="stage-character-hit"
-                aria-label="Focus Supervisor"
-                onMouseEnter={() => setHoveredRole("supervisor")}
-                onMouseLeave={() =>
-                  setHoveredRole((cur) => (cur === "supervisor" ? null : cur))
-                }
-                onClick={() => selectRole("supervisor", true)}
-                whileTap={{ scale: 0.975 }}
-                transition={SPRING_CONTROL}
-              >
+              <div className="stage-character-frame" ref={characterFrameRef}>
                 <m.div
-                  className="stage-character-breathe"
-                  animate={leadGestureAnimate(leadGesture, leadHovered)}
-                  transition={
-                    leadGesture
-                      ? { duration: 0.82, ease: [0.22, 1, 0.36, 1] }
-                      : {
-                          y: {
-                            duration: leadHovered ? 2.4 : 4.6,
-                            repeat: Infinity,
-                            ease: "easeInOut",
-                          },
-                          rotate: leadHovered
-                            ? {
-                                duration: 1.8,
-                                repeat: Infinity,
-                                ease: "easeInOut",
-                              }
-                            : SPRING_CONTROL,
-                          scale: SPRING_CONTROL,
-                        }
-                  }
+                  className="stage-character-parallax"
+                  style={{
+                    x: characterX,
+                    y: characterY,
+                    rotateY: characterRotateY,
+                    rotateX: characterRotateX,
+                    rotateZ: characterRotateZ,
+                    transformPerspective: 900,
+                  }}
                 >
-                  <div
-                    className="stage-character-frame"
-                    ref={characterFrameRef}
+                  <m.div
+                    className="stage-character-breathe"
+                    animate={leadGestureAnimate(leadGesture, leadHovered)}
+                    transition={
+                      leadGesture
+                        ? { duration: 0.82, ease: [0.22, 1, 0.36, 1] }
+                        : {
+                            y: {
+                              duration: leadHovered ? 2.4 : 4.6,
+                              repeat: Infinity,
+                              ease: "easeInOut",
+                            },
+                            rotate: leadHovered
+                              ? {
+                                  duration: 1.8,
+                                  repeat: Infinity,
+                                  ease: "easeInOut",
+                                }
+                              : SPRING_CONTROL,
+                            scale: SPRING_CONTROL,
+                          }
+                    }
                   >
-                    <Image
-                      src="/images/supervisor-00.png"
+                    {/* Pre-sized static WebPs: no optimizer round trip on
+                        first paint, and the browser picks the width. */}
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      className="stage-character-img"
+                      src="/images/supervisor-00-480.webp"
+                      srcSet={PORTRAIT_SRC_SET}
+                      sizes={PORTRAIT_SIZES[mode]}
+                      width={615}
+                      height={1006}
                       alt="URUKAI Principal Researcher"
-                      fill
-                      preload={mode === "hero"}
                       loading="eager"
                       fetchPriority={mode === "hero" ? "high" : "auto"}
-                      sizes="(max-width: 500px) 220px, (max-width: 767px) 250px, (min-width: 2200px) 480px, 340px"
-                      className="stage-character-img"
                       draggable={false}
                     />
                     <svg
@@ -1530,163 +2296,138 @@ export function ResearcherStage({
                         </m.text>
                       )}
                     </svg>
-                  </div>
+                  </m.div>
                 </m.div>
-              </m.button>
+              </div>
+            </m.button>
+          </div>
+
+          {/* The selected member: who it is and what it last did */}
+          <div className="stage-response-pill" role="status" aria-live="polite">
+            <m.div
+              key={`${activeMember.role}-${activeMember.state ?? "info"}`}
+              className="stage-response-copy"
+              initial={{ opacity: 0, y: 5 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <div className="stage-response-head">
+                <span
+                  className="stage-dock-dot"
+                  style={{ backgroundColor: activeMember.accentHex }}
+                  aria-hidden="true"
+                />
+                {activeMember.code && (
+                  <span className="stage-role-code">{activeMember.code}</span>
+                )}
+                <span className="stage-response-name">
+                  {activeMember.label}
+                </span>
+                {isLive && activeMember.state && (
+                  <span
+                    className={`stage-response-badge${activeMember.state === "thinking" ? " is-thinking" : ""}`}
+                  >
+                    {activeMember.state}
+                  </span>
+                )}
+                {isLive && activeMember.stat && (
+                  <span className="micro">{activeMember.stat}</span>
+                )}
+              </div>
+              <p className="stage-response-text">
+                {isLive && activeMember.reasoningPreview
+                  ? shortSpeech(
+                      activeMember.reasoningPreview.split(/\r?\n/, 1)[0] ?? "",
+                      120,
+                    )
+                  : activeMember.activity}
+              </p>
             </m.div>
 
-            {/* Liquid Glass companion role info pill */}
-            <div
-              className="stage-response-pill"
-              role="status"
-              aria-live="polite"
-            >
-              <m.div
-                key={`${activeMember.role}-${activeMember.state ?? "info"}`}
-                className="stage-response-copy"
-                initial={{ opacity: 0, y: 5 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-              >
-                <div className="stage-response-head">
-                  <span
-                    className="stage-dock-dot"
-                    style={{ backgroundColor: activeMember.accentHex }}
-                    aria-hidden="true"
-                  />
-                  {activeMember.code && (
-                    <span className="stage-role-code">{activeMember.code}</span>
-                  )}
-                  <span className="stage-response-name">
-                    {activeMember.label}
-                  </span>
-                  {isLive && activeMember.state && (
-                    <span
-                      className={`stage-response-badge${activeMember.state === "thinking" ? " is-thinking" : ""}`}
-                    >
-                      {activeMember.state}
-                    </span>
-                  )}
-                  {isLive && activeMember.stat && (
-                    <span className="micro">{activeMember.stat}</span>
-                  )}
-                </div>
-                <p className="stage-response-text">
-                  {isLive && activeMember.reasoningPreview
-                    ? shortSpeech(
-                        activeMember.reasoningPreview.split(/\r?\n/, 1)[0] ?? "",
-                        120,
-                      )
-                    : activeMember.activity}
-                </p>
-              </m.div>
-
-              {isLive && (
-                <div className="stage-response-actions">
+            {(isLive || hasMoved) && (
+              <div className="stage-response-actions">
+                {hasMoved && (
+                  <Button variant="outline" size="xs" onClick={resetLayout}>
+                    Reset layout
+                  </Button>
+                )}
+                {isLive && (
                   <Button
                     variant={thinkingOpen ? "outline" : "primary"}
                     size="xs"
-                    aria-expanded={thinkingOpen}
-                    onClick={() => setThinkingOpen((open) => !open)}
+                    {...disclosureProps(THINKING_DRAWER_ID, thinkingOpen)}
+                    onClick={thinkingOpen ? closeThinking : openThinking}
                   >
                     {thinkingOpen ? "Hide thinking" : "Thinking"}
                   </Button>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
           </div>
 
-          {/* Live agent-to-agent message ribbon (live runs only) */}
-          {isLive && liveExchanges.length > 0 && (
-            <div
-              className="stage-exchange-strip"
-              aria-label="Live agent messages"
+          {/* Inline thinking drawer: the selected agent's reasoning thread */}
+          {isLive && snapshot && (
+            <Collapse
+              id={THINKING_DRAWER_ID}
+              open={thinkingOpen}
+              className="stage-thinking-collapse"
+              onSettled={releaseDrawer}
             >
-              {liveExchanges.map((ex) => {
-                const targetRole =
-                  ex.fromRole === "supervisor" ? ex.toRole : ex.fromRole;
-                return (
-                  <m.button
-                    key={ex.id}
-                    type="button"
-                    className={`stage-exchange-pill${ex.live ? " is-live" : ""}`}
-                    onClick={() => selectRole(targetRole, true)}
-                    whileTap={{ scale: 0.975 }}
-                    transition={SPRING_CONTROL}
-                  >
-                    <span className="stage-exchange-route">
-                      {codeFor(ex.fromRole)} {roleLabel(ex.fromRole)}
-                      <span aria-hidden="true"> → </span>
-                      {codeFor(ex.toRole)} {roleLabel(ex.toRole)}
-                    </span>
-                    <span className="stage-exchange-msg">{ex.text}</span>
-                  </m.button>
-                );
-              })}
-            </div>
-          )}
+              {drawerHeld && (
+                <div
+                  className="stage-thinking-drawer"
+                  role="region"
+                  aria-label={`${activeMember.label} thinking`}
+                >
+                  <div className="stage-thinking-head">
+                    <div className="stage-thinking-title">
+                      <span className="stage-role-code">
+                        {activeMember.code}
+                      </span>
+                      <strong>{activeMember.label}</strong>
+                      {activeMember.linkedStrategy && (
+                        <span className="micro">
+                          {activeMember.linkedStrategy.replaceAll("_", " ")}
+                        </span>
+                      )}
+                    </div>
+                    <div className="stage-thinking-actions">
+                      {activeMember.detailHref && (
+                        <Button
+                          href={activeMember.detailHref}
+                          variant="outline"
+                          size="xs"
+                        >
+                          Full trace →
+                        </Button>
+                      )}
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={closeThinking}
+                        aria-label="Close thinking panel"
+                      >
+                        Close
+                      </Button>
+                    </div>
+                  </div>
 
-          {/* Inline Apple Messages-style thinking drawer when an agent is clicked during a live run */}
-          {isLive && thinkingOpen && (
-            <div
-              className="stage-thinking-drawer"
-              role="region"
-              aria-label={`${activeMember.label} thinking`}
-            >
-              <div className="stage-thinking-head">
-                <div className="stage-thinking-title">
-                  <span className="stage-role-code">{activeMember.code}</span>
-                  <strong>{activeMember.label}</strong>
-                  {activeMember.linkedStrategy && (
-                    <span className="micro">
-                      {activeMember.linkedStrategy.replaceAll("_", " ")}
-                    </span>
+                  {activeMember.linkedTaskId ? (
+                    <ReasoningThread
+                      runId={snapshot.run.id}
+                      taskId={activeMember.linkedTaskId}
+                      role={activeMember.role}
+                      pageSize={1}
+                      compact
+                      revision={activeMember.reasoningPreview ?? ""}
+                      fallback={noReasoning}
+                    />
+                  ) : (
+                    noReasoning
                   )}
                 </div>
-                <div className="stage-thinking-actions">
-                  {activeMember.detailHref && (
-                    <Button
-                      href={activeMember.detailHref}
-                      variant="outline"
-                      size="xs"
-                    >
-                      Full trace →
-                    </Button>
-                  )}
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    onClick={() => setThinkingOpen(false)}
-                    aria-label="Close thinking panel"
-                  >
-                    Close
-                  </Button>
-                </div>
-              </div>
-
-              {reasoningState.status === "loading" &&
-              displayedTraces.length === 0 ? (
-                <p className="micro stage-thinking-empty">
-                  Loading {activeMember.label.toLowerCase()} reasoning…
-                </p>
-              ) : reasoningState.status === "error" &&
-                displayedTraces.length === 0 ? (
-                <p className="micro stage-thinking-empty" role="alert">
-                  Could not load reasoning trace for this task right now.
-                </p>
-              ) : displayedTraces.length === 0 ? (
-                <p className="micro stage-thinking-empty">
-                  {activeMember.activity} No provider reasoning trace has been
-                  recorded yet for {activeMember.label}.
-                </p>
-              ) : (
-                <ThinkingBubbles
-                  role={activeMember.role}
-                  traces={displayedTraces}
-                  compact
-                />
               )}
-            </div>
+            </Collapse>
           )}
         </section>
       </MotionConfig>

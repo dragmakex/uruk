@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { PageInfo, PageRequest } from "@/lib/types";
 import { Button } from "./Button";
+import { Collapse } from "./Collapse";
 import {
   RECORD_PAGE_SIZE,
   RecordTableControls,
@@ -14,6 +15,10 @@ import {
  * happen only in Open, pager, Refresh and Retry handlers. SSE updates merely
  * mark a cached read stale; closing aborts work and retains the last good page.
  * The parent keys this component by run identity.
+ *
+ * Nothing jumps while a read is out: the first read shows placeholder rows,
+ * and a later one keeps the page it replaces in place, dimmed, until the new
+ * page arrives and fades in.
  */
 export function LazyRecordPanel<T extends PageInfo>({
   label,
@@ -96,6 +101,7 @@ export function LazyRecordPanel<T extends PageInfo>({
 
   const data = read.data;
   const busy = read.status === "reading";
+  const failed = read.status === "failed";
   const page = data === null ? 1 : Math.floor(data.offset / data.limit) + 1;
   const totalPages =
     data === null ? 1 : Math.max(1, Math.ceil(data.total / data.limit));
@@ -110,51 +116,58 @@ export function LazyRecordPanel<T extends PageInfo>({
         controls={controls}
         onToggle={toggle}
       />
-      <div id={controls} hidden={!open}>
-        {open && (
-          <div className="record-page-status">
-            {busy && (
-              <p className="micro" role="status">
-                Reading {label}…
-              </p>
-            )}
-            {read.status === "failed" && (
-              <p className="micro" role="alert">
-                The {label} could not be read.
-              </p>
-            )}
-            {stale && !busy && (
-              <p className="micro" role="status">
-                The record has changed. Refresh to read the latest page.
-              </p>
-            )}
-            {read.status === "failed" ? (
+      <Collapse id={controls} open={open}>
+        <div className="record-page-status">
+          <p className="micro" role="status">
+            {busy
+              ? `Reading ${label}…`
+              : stale
+                ? "The record has changed. Refresh to read the latest page."
+                : null}
+          </p>
+          {failed && (
+            <p className="micro" role="alert">
+              The {label} could not be read.
+            </p>
+          )}
+          {failed ? (
+            <Button
+              size="xs"
+              variant="outline"
+              aria-label={`Retry ${label}`}
+              onClick={() => load(requested.current)}
+            >
+              Retry
+            </Button>
+          ) : (
+            data !== null && (
               <Button
                 size="xs"
                 variant="outline"
-                aria-label={`Retry ${label}`}
-                onClick={() => load(requested.current)}
+                aria-label={`Refresh ${label}`}
+                disabled={busy}
+                onClick={() => load({ offset: 0, limit: RECORD_PAGE_SIZE })}
               >
-                Retry
+                Refresh
               </Button>
-            ) : (
-              data !== null && (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  aria-label={`Refresh ${label}`}
-                  disabled={busy}
-                  onClick={() => load({ offset: 0, limit: RECORD_PAGE_SIZE })}
-                >
-                  Refresh
-                </Button>
-              )
-            )}
+            )
+          )}
+        </div>
+        {data === null ? (
+          !failed && (
+            <div className="record-skeleton" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
+          )
+        ) : (
+          // Keyed by page so a new page fades in while a refresh of the
+          // same page keeps its rows, and their reorder motion, in place.
+          <div key={data.offset} className="record-page" aria-busy={busy}>
+            {children(data)}
           </div>
         )}
-        <div hidden={read.status !== "ready"} aria-busy={busy}>
-          {data !== null && children(data)}
-        </div>
         {data !== null && (
           <RecordTablePager
             label={pagerLabel}
@@ -170,7 +183,7 @@ export function LazyRecordPanel<T extends PageInfo>({
             }
           />
         )}
-      </div>
+      </Collapse>
     </div>
   );
 }

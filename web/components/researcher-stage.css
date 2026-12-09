@@ -1,25 +1,22 @@
-/* Editorial Ink-Line Researcher & Orbiting Mini Specialists — React + Framer Motion + Apple Liquid Glass */
+/*
+ * The research team stage. ResearcherStage.tsx computes every satellite's
+ * box from the measured stage (`--x`, `--y`, `--sat-*`), so nothing here
+ * places or sizes a satellite by breakpoint; the stylesheet only draws them.
+ */
 
 .researcher-stage {
-  --stage-accent: #1e3a74;
   position: relative;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  overflow: visible;
-  margin-bottom: 24px;
-}
-
-.researcher-stage--hero {
-  margin-bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .researcher-stage-viewport {
+  /* The portrait sizes from the stage's own box. */
+  container-type: size;
   position: relative;
   width: 100%;
   height: clamp(360px, 52vh, 520px);
-  overflow: visible;
   isolation: isolate;
 }
 
@@ -27,27 +24,22 @@
   height: clamp(390px, 56vh, 540px);
 }
 
-.stage-ring {
-  position: absolute;
-  left: 50%;
-  top: 45%;
-  border-radius: 50%;
-  pointer-events: none;
-  z-index: 0;
-  border: 1px solid color-mix(in srgb, var(--stage-accent) 16%, transparent);
-  transform: translate(-50%, -50%);
+/* Until the stage is measured, satellites hold nominal slots; they fade in
+   once placed so they never jump in view. */
+.stage-tethers,
+.stage-orbit-layer {
+  transition: opacity 240ms var(--ease-spring);
 }
 
-.stage-ring--inner {
-  width: min(270px, 58vw);
-  height: min(270px, 58vw);
+.researcher-stage-viewport:not([data-ready]) .stage-tethers,
+.researcher-stage-viewport:not([data-ready]) .stage-orbit-layer {
+  opacity: 0;
 }
 
-.stage-ring--outer {
-  width: min(440px, 84vw);
-  height: min(440px, 84vw);
-  border-style: dashed;
-  opacity: 0.52;
+/* Nominal slots assume a desktop stage; on a phone they would widen the
+   page until the first measurement. */
+.researcher-stage-viewport:not([data-ready]) .stage-orbit-layer {
+  overflow: hidden;
 }
 
 .stage-tethers {
@@ -57,19 +49,44 @@
   height: 100%;
   pointer-events: none;
   z-index: 1;
+  overflow: visible;
+}
+
+.stage-tether {
+  stroke: color-mix(in srgb, var(--mini-accent) 22%, var(--line-soft));
+  stroke-width: 1;
+  stroke-dasharray: 3 5;
+  vector-effect: non-scaling-stroke;
+  transition:
+    stroke 220ms var(--ease-spring),
+    stroke-width 220ms var(--ease-spring);
+}
+
+.stage-tether.is-lit {
+  stroke: color-mix(in srgb, var(--mini-accent) 72%, transparent);
+  stroke-width: 1.5;
+  stroke-dasharray: none;
+}
+
+.stage-signal {
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  fill: none;
+  vector-effect: non-scaling-stroke;
 }
 
 /* Shared memory the agents commit records to; it lights up on a commit */
 .stage-memory {
   position: absolute;
   left: 50%;
-  top: -6px;
+  top: 0;
   z-index: 3;
-  transform: translateX(-50%);
+  translate: -50% 0;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 11px;
+  height: 26px;
+  padding: 0 11px;
   border-radius: var(--radius-pill);
   border: var(--hairline) solid var(--glass-border);
   background: color-mix(in srgb, var(--surface-solid) 92%, transparent);
@@ -117,7 +134,7 @@
   color: color-mix(in srgb, var(--fill) 70%, var(--ink));
 }
 
-/* Orbiting mini specialist agents flanking the Principal Researcher */
+/* Satellites: one fixed box each, centred on (--x, --y) */
 .stage-orbit-layer {
   position: absolute;
   inset: 0;
@@ -125,27 +142,45 @@
   pointer-events: none;
 }
 
-.stage-mini-slot {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  pointer-events: auto;
-}
-
 .stage-mini-agent {
   --mini-accent: #3357b3;
-  position: relative;
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: var(--sat-w);
+  height: var(--sat-h);
+  translate: -50% -50%;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  outline-offset: -2px;
+}
+
+@media (pointer: fine) {
+  .stage-mini-agent {
+    cursor: grab;
+  }
+}
+
+.stage-mini-agent.is-dragging {
+  z-index: 2;
+  cursor: grabbing;
+}
+
+.stage-mini-body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
-  padding: 4px;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  color: var(--ink);
-  font-family: var(--font-sans);
-  user-select: none;
-  -webkit-user-select: none;
+  gap: calc(var(--sat-font) * 0.45);
+  width: 100%;
 }
 
 .stage-gesture-spark {
@@ -162,9 +197,12 @@
 .stage-mini-code,
 .stage-role-code {
   font-family: var(--font-mono);
-  font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.03em;
+}
+
+.stage-mini-code {
+  font-size: 0.86em;
   opacity: 0.72;
 }
 
@@ -174,13 +212,18 @@
   border-radius: var(--radius-pill);
   background: var(--surface-tint);
   color: var(--muted);
-  opacity: 1;
+}
+
+.stage-mini-core {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
 }
 
 .stage-mini-medallion {
   position: relative;
-  width: 68px;
-  height: 68px;
+  width: var(--sat-medallion);
+  height: var(--sat-medallion);
   border-radius: 50%;
   display: flex;
   align-items: flex-end;
@@ -205,16 +248,19 @@
     0 0 18px -2px color-mix(in srgb, var(--mini-accent) 44%, transparent);
 }
 
-.stage-mini-agent.is-selected .stage-mini-medallion {
+.stage-mini-agent.is-selected .stage-mini-medallion,
+.stage-mini-agent.is-dragging .stage-mini-medallion {
   border-color: var(--mini-accent);
   box-shadow:
     var(--glass-shadow-hover),
     0 0 0 3px color-mix(in srgb, var(--mini-accent) 36%, transparent);
 }
 
-.stage-mini-core {
-  position: relative;
-  display: flex;
+.mini-agent-svg {
+  display: block;
+  width: 88%;
+  height: auto;
+  translate: 0 4%;
 }
 
 /* A hand-off from the supervisor landing on this agent */
@@ -257,26 +303,37 @@
   color: var(--mini-accent);
 }
 
-.mini-agent-svg {
-  width: 60px;
-  height: 65px;
-  display: block;
-  transform: translateY(3px);
-}
-
+/* Label height is LABEL_HEIGHT_EM in ResearcherStage.tsx: 1.9em. */
 .stage-mini-label {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2px 9px;
+  gap: 0.4em;
+  max-width: 100%;
+  height: 1.9em;
+  padding: 0 0.75em;
   border-radius: var(--radius-pill);
   border: var(--hairline) solid var(--glass-border);
   background: color-mix(in srgb, var(--surface-solid) 94%, transparent);
   box-shadow: var(--glass-outline-shadow);
-  font-size: 11px;
+  font-size: var(--sat-font);
   font-weight: 600;
+  line-height: 1;
   color: var(--ink);
   white-space: nowrap;
+  transition:
+    background-color 200ms var(--ease-spring),
+    border-color 200ms var(--ease-spring),
+    color 200ms var(--ease-spring);
+}
+
+.stage-mini-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.researcher-stage-viewport[data-labels="off"] .stage-mini-label {
+  display: none;
 }
 
 .stage-mini-agent.is-selected .stage-mini-label {
@@ -285,67 +342,82 @@
   color: var(--fill-ink);
 }
 
-.stage-mini-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.stage-mini-agent.is-selected .stage-mini-dot {
-  box-shadow: 0 0 0 1.25px rgba(255, 255, 255, 0.75);
-}
-
-/* Central Principal Researcher portrait + pixel-locked eye rig */
-.stage-character-anchor {
+/* What a thinking satellite is on, beside its medallion where it covers no
+   one; ResearcherStage.tsx sets the side and the width it has room for. */
+.stage-live-chip {
   position: absolute;
-  inset: 0;
-  z-index: 2;
+  top: calc(4px + var(--sat-medallion) * 0.16);
+  z-index: 6;
+  height: 2.2em;
+  padding: 0 0.9em;
   display: flex;
-  align-items: flex-end;
-  justify-content: center;
+  align-items: center;
+  border-radius: 1.1em 1.1em 1.1em 0.35em;
+  border: var(--hairline) solid
+    color-mix(in srgb, var(--mini-accent) 42%, var(--glass-border));
+  background: color-mix(in srgb, var(--surface-solid) 95%, transparent);
+  box-shadow: var(--glass-outline-shadow);
+  font-size: var(--sat-font);
+  font-weight: 560;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   pointer-events: none;
-  transform-style: preserve-3d;
-  will-change: transform;
 }
 
+.stage-live-chip--right {
+  left: calc(50% + var(--sat-medallion) / 2 + 6px);
+}
+
+.stage-live-chip--left {
+  right: calc(50% + var(--sat-medallion) / 2 + 6px);
+  border-radius: 1.1em 1.1em 0.35em 1.1em;
+}
+
+/* The Supervisor (00): bottom-centred, as tall as the stage allows. The
+   frame's size matches stageGeometry() in ResearcherStage.tsx. */
 .stage-character-hit {
-  pointer-events: auto;
-  background: transparent;
-  border: 0;
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  z-index: 2;
+  translate: -50% 0;
   padding: 0;
-  margin: 0;
+  border: 0;
+  background: transparent;
   cursor: pointer;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  height: 100%;
-  padding-top: 22px;
   outline-offset: -4px;
-}
-
-.stage-character-breathe {
-  height: 100%;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
 }
 
 .stage-character-frame {
   position: relative;
-  height: 96%;
+  height: min(calc(100cqh - 40px), 68.7cqw);
   aspect-ratio: 615 / 1006;
-  max-width: 100%;
   filter: drop-shadow(0 12px 20px rgba(19, 28, 56, 0.1));
   mask-image: linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%);
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%);
+}
+
+.researcher-stage--hero .stage-character-frame {
+  height: min(calc(100cqh - 16px), 68.7cqw);
 }
 
 :root[data-theme="dark"] .stage-character-frame {
   filter: drop-shadow(0 14px 24px rgba(4, 7, 16, 0.45));
 }
 
+.stage-character-parallax,
+.stage-character-breathe {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
 .stage-character-img {
+  display: block;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
   object-position: bottom center;
   user-select: none;
@@ -361,21 +433,15 @@
   display: block;
 }
 
-/* Central companion speech / role info pill */
+/* The selected member, under the stage so it never covers a satellite */
 .stage-response-pill {
-  position: absolute;
-  left: 50%;
-  bottom: 14px;
-  transform: translateX(-50%);
-  z-index: 5;
-  width: min(560px, calc(100% - 28px));
+  align-self: center;
+  width: min(600px, 100%);
   padding: 12px 16px;
   border-radius: var(--radius-md);
   border: var(--hairline) solid var(--glass-border);
   background: color-mix(in srgb, var(--surface-solid) 92%, transparent);
-  box-shadow: var(--glass-shadow-hover);
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  box-shadow: var(--glass-shadow);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -440,106 +506,8 @@
   flex-shrink: 0;
 }
 
-/* Live agent speech bubble chips next to active orbiting satellites */
-.stage-live-chip {
-  position: absolute;
-  top: 14px;
-  z-index: 6;
-  max-width: 158px;
-  padding: 4px 10px;
-  border-radius: 12px 12px 12px 4px;
-  border: var(--hairline) solid color-mix(in srgb, var(--mini-accent) 42%, var(--glass-border));
-  background: color-mix(in srgb, var(--surface-solid) 95%, transparent);
-  box-shadow: var(--glass-outline-shadow);
-  font-size: 10.5px;
-  font-weight: 560;
-  color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  pointer-events: none;
-}
-
-.stage-live-chip--right {
-  left: calc(100% + 6px);
-}
-
-.stage-live-chip--left {
-  right: calc(100% + 6px);
-  border-radius: 12px 12px 4px 12px;
-}
-
-/* Live agent-to-agent message exchange strip */
-.stage-exchange-strip {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  padding: 10px 0 4px;
-  border-top: 0;
-  background: transparent;
-}
-
-.stage-exchange-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 100%;
-  padding: 7px 13px;
-  border-radius: var(--radius-pill);
-  border: var(--hairline) solid var(--glass-border);
-  background: color-mix(in srgb, var(--surface-solid) 92%, transparent);
-  box-shadow: var(--glass-outline-shadow);
-  color: var(--ink);
-  font-family: var(--font-sans);
-  font-size: 12px;
-  cursor: pointer;
-  text-align: left;
-  transition:
-    transform 220ms var(--ease-spring),
-    border-color 200ms var(--ease-spring),
-    box-shadow 220ms var(--ease-spring),
-    background-color 200ms var(--ease-spring);
-}
-
-.stage-exchange-pill:hover {
-  border-color: var(--line-strong);
-  background: var(--surface-solid);
-  box-shadow: var(--glass-shadow-hover);
-  transform: translateY(-1px);
-}
-
-.stage-exchange-pill.is-clicking {
-  animation: glass-tile-pop 340ms var(--ease-spring);
-}
-
-.stage-exchange-pill.is-live {
-  border-color: color-mix(in srgb, var(--fill) 42%, var(--glass-border));
-}
-
-.stage-exchange-route {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--ink);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.stage-exchange-msg {
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-
-/* Inline Apple Messages-style thinking drawer */
+/* Inline reasoning drawer; Collapse eases it open and shut */
 .stage-thinking-drawer {
-  margin-top: 12px;
   padding: 16px 20px 18px;
   border-radius: var(--radius-lg);
   border: var(--hairline) solid var(--glass-border);
@@ -547,18 +515,7 @@
   box-shadow: var(--glass-shadow);
   max-height: 480px;
   overflow-y: auto;
-  animation: glass-drawer-in 280ms var(--ease-spring);
-}
-
-@keyframes glass-drawer-in {
-  from {
-    opacity: 0;
-    transform: translateY(-8px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+  overscroll-behavior: contain;
 }
 
 .stage-thinking-head {
@@ -590,135 +547,38 @@
 }
 
 @media (max-width: 767px) {
-  .stage-live-chip {
-    display: none;
+  .researcher-stage-viewport,
+  .researcher-stage--hero .researcher-stage-viewport {
+    height: 380px;
+  }
+
+  .stage-response-pill {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .stage-response-actions {
+    justify-content: flex-end;
   }
 
   .stage-thinking-drawer {
     padding: 12px 14px 14px;
     max-height: 440px;
   }
-
-  .stage-exchange-strip {
-    padding: 8px 10px;
-  }
-
-  .stage-exchange-pill {
-    width: 100%;
-    border-radius: var(--radius-sm);
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-  }
-
-  .stage-exchange-msg {
-    white-space: normal;
-  }
 }
 
-/* Tablet & mobile sizing */
-@media (max-width: 767px) {
-  .researcher-stage-viewport,
-  .researcher-stage--hero .researcher-stage-viewport {
-    height: 390px;
-  }
-
-  .stage-character-hit {
-    padding-top: 20px;
-  }
-
-  .stage-mini-medallion {
-    width: 50px;
-    height: 50px;
-  }
-
-  .mini-agent-svg {
-    width: 44px;
-    height: 48px;
-  }
-
-  .stage-mini-label {
-    font-size: 10px;
-    padding: 2px 7px;
-  }
-
-  .stage-response-pill {
-    flex-direction: column;
-    align-items: flex-start;
-    width: calc(100% - 20px);
-    padding: 10px 12px;
-    bottom: 10px;
-    gap: 8px;
-  }
-
-  .stage-response-actions .btn {
-    min-height: 40px;
-  }
-}
-
-/* Phones <= 500px: keep all 6 orbiting satellites compact & directly tappable */
 @media (max-width: 500px) {
   .researcher-stage-viewport,
   .researcher-stage--hero .researcher-stage-viewport {
-    height: 360px;
-  }
-
-  .stage-mini-slot--6,
-  .stage-mini-slot--7 {
-    display: none;
-  }
-
-  .stage-mini-label {
-    display: none;
-  }
-
-  .stage-mini-medallion {
-    width: 42px;
-    height: 42px;
-  }
-
-  .mini-agent-svg {
-    width: 36px;
-    height: 40px;
+    height: 340px;
   }
 }
 
-@media (max-width: 340px) {
-  .researcher-stage-viewport,
-  .researcher-stage--hero .researcher-stage-viewport {
-    height: 330px;
-  }
-
-  .stage-mini-medallion {
-    width: 38px;
-    height: 38px;
-  }
-
-  .mini-agent-svg {
-    width: 33px;
-    height: 36px;
-  }
-}
-
-/* Large displays & QHD (2000px+) */
 @media (min-width: 2000px) {
-  .stage-mini-medallion {
-    width: 82px;
-    height: 82px;
-  }
-
-  .mini-agent-svg {
-    width: 72px;
-    height: 78px;
-  }
-
-  .stage-mini-label {
-    font-size: 13px;
-    padding: 4px 12px;
-  }
-
   .stage-response-pill {
-    width: min(680px, calc(100% - 36px));
+    width: min(720px, 100%);
     padding: 16px 22px;
   }
 
@@ -731,130 +591,19 @@
   }
 }
 
-/* 4K TV & Ultra-HD displays (3000px+) */
-@media (min-width: 3000px) {
-  .stage-ring--inner {
-    width: 420px;
-    height: 420px;
-  }
-
-  .stage-ring--outer {
-    width: 680px;
-    height: 680px;
-  }
-
-  .stage-mini-medallion {
-    width: 112px;
-    height: 112px;
-  }
-
-  .mini-agent-svg {
-    width: 98px;
-    height: 106px;
-  }
-
-  .stage-mini-label {
-    font-size: 16px;
-    padding: 5px 15px;
-  }
-
-  .stage-response-pill {
-    width: min(900px, calc(100% - 48px));
-    padding: 20px 28px;
-    bottom: 22px;
-  }
-
-  .stage-response-name {
-    font-size: 20px;
-  }
-
-  .stage-response-text {
-    font-size: 18px;
-  }
-
-  .stage-dock {
-    padding: 20px 26px;
-    gap: 12px;
-  }
-
-  .stage-dock-btn {
-    font-size: 16px;
-    padding: 10px 20px;
-  }
-}
-
 /*
  * Desktop landing (1024px+): the stage grows with the screen, capped by the
- * height left under the nav, and its parts scale with the stage's own height.
+ * height left under the nav and the member pill.
  */
 @media (min-width: 1024px) {
   .researcher-stage--hero .researcher-stage-viewport {
-    container-type: size;
     height: auto;
     aspect-ratio: 6 / 5;
     min-height: 420px;
-    max-height: calc(100dvh - var(--nav-height) - 150px);
-  }
-
-  .researcher-stage--hero .stage-ring--inner {
-    width: 50cqh;
-    height: 50cqh;
-  }
-
-  .researcher-stage--hero .stage-ring--outer {
-    width: 82cqh;
-    height: 82cqh;
-  }
-
-  .researcher-stage--hero .stage-mini-medallion {
-    width: clamp(68px, 12.6cqh, 220px);
-    height: clamp(68px, 12.6cqh, 220px);
-  }
-
-  .researcher-stage--hero .mini-agent-svg {
-    width: 88%;
-    height: auto;
-  }
-
-  .researcher-stage--hero .stage-mini-label {
-    font-size: clamp(11px, 2cqh, 28px);
-    padding: 0.2em 0.8em;
-  }
-
-  .researcher-stage--hero .stage-mini-code {
-    font-size: 0.86em;
-  }
-
-  .researcher-stage--hero .stage-live-chip {
-    font-size: clamp(10.5px, 1.8cqh, 24px);
-    max-width: 24cqh;
-  }
-
-  .researcher-stage--hero .stage-memory {
-    font-size: clamp(11px, 1.9cqh, 26px);
-  }
-
-  .researcher-stage--hero .stage-memory-icon {
-    width: 1.15em;
-    height: 1.15em;
+    max-height: calc(100dvh - var(--nav-height) - 220px);
   }
 
   .researcher-stage--hero .stage-response-pill {
-    width: min(calc(100% - 28px), 104cqh);
-    padding: clamp(12px, 2cqh, 30px) clamp(16px, 2.8cqh, 40px);
-  }
-
-  .researcher-stage--hero .stage-response-name {
-    font-size: clamp(14px, 2.4cqh, 32px);
-  }
-
-  .researcher-stage--hero .stage-response-text {
-    font-size: clamp(13px, 2.15cqh, 28px);
-  }
-}
-
-@media (min-width: 3000px) {
-  .researcher-stage--hero .researcher-stage-viewport {
-    max-height: calc(100dvh - var(--nav-height) - 200px);
+    width: min(100%, 760px);
   }
 }

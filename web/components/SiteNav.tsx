@@ -34,8 +34,14 @@ export function SiteNav() {
           <Link href="/library" className="nav-pill">
             Library
           </Link>
-          <Button href="/runs/new" size="xs" className="nav-start">
-            Start research
+          {/* The second word drops on the narrowest phones; the name stays. */}
+          <Button
+            href="/runs/new"
+            size="xs"
+            className="nav-start"
+            aria-label="Start research"
+          >
+            Start<span className="nav-start-rest">&nbsp;research</span>
           </Button>
           <div className="nav-theme-controls">
             <ThemeToggle />

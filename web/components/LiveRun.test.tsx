@@ -233,11 +233,15 @@ describe("LiveRun", () => {
     reads.mockRestore();
   });
 
-  it("labels bounded-task runs accurately", () => {
+  it("heads the records without a mode pill, whatever the run's mode", () => {
     const snapshot = parseRunSnapshot(snapshotFixture());
     snapshot.goal.mode = "task";
     render(<LiveRun runId={snapshot.run.id} initial={snapshot} />);
-    expect(screen.getByText("Bounded task")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Tournament & records" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Bounded task")).not.toBeInTheDocument();
+    expect(screen.queryByText("Research tournament")).not.toBeInTheDocument();
   });
 
   it("applies streamed snapshots and settles on the end event", async () => {
@@ -328,7 +332,7 @@ describe("LiveRun", () => {
     expect(report).toHaveAttribute("href", "/runs/run_0412aa/report");
     expect(citations).toHaveAttribute(
       "href",
-      "/api/runs/run_0412aa/report.json",
+      "/runs/run_0412aa/report/agent",
     );
     expect(
       screen.queryByRole("link", { name: "Read the report" }),

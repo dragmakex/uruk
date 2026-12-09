@@ -37,6 +37,11 @@ vi.mock("@/lib/api", () => ({
       run_id: "run_test",
       item_id: "item_a",
       title: "XBP1 splicing escape",
+      total: 1,
+      offset: 0,
+      limit: 5,
+      through: null,
+      tally: { won: 0, lost: 1, drew: 0, unresolved: 0 },
       matches: [
         {
           id: "m1",
@@ -154,8 +159,8 @@ describe("RankingRows", () => {
     Element.prototype.animate = animate as unknown as Element["animate"];
 
     const { container, rerender } = render(<RankingRows runId="run_test" items={first} />);
-    const summary = container.querySelector("summary.item-row")!;
-    fireEvent.click(summary);
+    const toggle = screen.getByRole("button", { name: "Matches for XBP1 splicing escape" });
+    fireEvent.click(toggle);
     await waitFor(() => expect(container.querySelector(".history")).not.toBeNull());
     animate.mockClear();
 
@@ -163,7 +168,7 @@ describe("RankingRows", () => {
     expect(animate).not.toHaveBeenCalled();
 
     animate.mockClear();
-    fireEvent.click(summary);
+    fireEvent.click(toggle);
     expect(animate).not.toHaveBeenCalled();
     delete (Element.prototype as { animate?: unknown }).animate;
   });
@@ -179,9 +184,10 @@ describe("RankingRows", () => {
     // A closed board reads nothing: no request, no empty panel.
     expect(container.querySelector(".history")).toBeNull();
 
-    const summary = container.querySelector("summary.item-row");
-    expect(summary).not.toBeNull();
-    fireEvent.click(summary!);
+    const toggle = screen.getByRole("button", { name: "Matches for XBP1 splicing escape" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
 
     await waitFor(() => {
       expect(container.querySelector(".history")).not.toBeNull();

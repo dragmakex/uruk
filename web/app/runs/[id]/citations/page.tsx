@@ -2,13 +2,17 @@ import { Button } from "@/components/Button";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ApiDown } from "@/components/ApiDown";
+import { PageLinks, readPage, requestedPage } from "@/components/PageLinks";
 import { ApiFailure, fetchCitations } from "@/lib/api";
 import { shortRunId } from "@/lib/format";
 import { identityCookieHeader } from "@/lib/server-identity";
-import type { CitationView } from "@/lib/types";
+import type { CitationPage, CitationView } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Citations" };
 export const dynamic = "force-dynamic";
+
+/** Citations shown per page; each page is its own URL. */
+const PAGE_SIZE = 20;
 
 function originLabel(origin: CitationView["origin"]): string {
   if (origin.kind === "deliverable_claim") {
@@ -18,21 +22,27 @@ function originLabel(origin: CitationView["origin"]): string {
 }
 
 /**
- * Every persisted citation of the run with its honest resolution. A
- * citation is shown exactly as the engine resolved it: the verified bytes
- * of a span, a coarse locator on a recorded source, or an explicit
- * unresolved with its reason — never an approximation.
+ * The run's persisted citations, a page at a time, each with its honest
+ * resolution. A citation is shown exactly as the engine resolved it: the
+ * verified bytes of a span, a coarse locator on a recorded source, or an
+ * explicit unresolved with its reason — never an approximation.
  */
 export default async function CitationsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ page?: string | string[] }>;
 }) {
   const { id } = await params;
+  const query = await searchParams;
 
-  let citations: CitationView[];
+  let listing: { page: number; totalPages: number; data: CitationPage };
   try {
-    citations = await fetchCitations(id, await identityCookieHeader());
+    const cookie = await identityCookieHeader();
+    listing = await readPage(requestedPage(query.page), PAGE_SIZE, (page) =>
+      fetchCitations(id, page, cookie),
+    );
   } catch (e) {
     if (e instanceof ApiFailure && e.kind === "not_found") {
       return (
@@ -61,20 +71,24 @@ export default async function CitationsPage({
       </div>
     );
   }
+  const { citations, total, offset } = listing.data;
+  const runHref = `/runs/${encodeURIComponent(id)}`;
 
   return (
     <div className="canvas canvas-narrow">
       <div className="page-head">
         <h1>Citations, run {shortRunId(id)}</h1>
-        <Button
-          href={`/runs/${encodeURIComponent(id)}`}
-          variant="outline" size="sm"
-        >
+        {total > 0 && (
+          <span className="micro">
+            {total} citation{total === 1 ? "" : "s"}
+          </span>
+        )}
+        <Button href={runHref} variant="outline" size="sm">
           Back to the run
         </Button>
       </div>
 
-      {citations.length === 0 ? (
+      {total === 0 ? (
         <div className="empty-state">
           <h2>No citations recorded</h2>
           <p>
@@ -83,9 +97,10 @@ export default async function CitationsPage({
           </p>
         </div>
       ) : (
-        <ol className="cite-list">
+        <>
+        <ol className="cite-list" start={offset + 1}>
           {citations.map((citation, index) => (
-            <li key={index} className="cite-item">
+            <li key={offset + index} className="cite-item">
               <div className="hit-head">
                 <span className="micro">{originLabel(citation.origin)}</span>
               </div>
@@ -125,6 +140,15 @@ export default async function CitationsPage({
             </li>
           ))}
         </ol>
+        <PageLinks
+          label="citations"
+          page={listing.page}
+          totalPages={listing.totalPages}
+          hrefFor={(page) =>
+            page === 1 ? `${runHref}/citations` : `${runHref}/citations?page=${page}`
+          }
+        />
+        </>
       )}
     </div>
   );

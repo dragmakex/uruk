@@ -1,10 +1,19 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { snapshotFixture } from "@/lib/fixtures";
 import { parseRunSnapshot } from "@/lib/parse";
 import { InteractionFeedback } from "./InteractionFeedback";
-import { ResearcherStage } from "./ResearcherStage";
+import {
+  ResearcherStage,
+  layoutStage,
+  settleOnStage,
+  speechChipPlacement,
+  stageGeometry,
+  type StageLayout,
+  type StageMode,
+  type StageRect,
+} from "./ResearcherStage";
 import { ThemeFeedbackToast } from "./ThemeFeedbackToast";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -25,6 +34,10 @@ beforeEach(() => {
             started_at: "2026-10-04T14:03:10Z",
             finished_at: null,
           },
+          total: 1,
+          offset: 0,
+          limit: 1,
+          through: null,
           reasoning: [
             {
               started_at: "2026-10-04T14:03:12Z",
@@ -89,18 +102,17 @@ describe("ResearcherStage", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows live agent exchanges and opens formatted Apple Messages thinking bubbles on click", async () => {
+  it("opens the selected agent's reasoning in a drawer and closes it again", async () => {
     const user = userEvent.setup();
     const snapshot = parseRunSnapshot(snapshotFixture());
     const { container } = render(
       <ResearcherStage snapshot={snapshot} mode="live" />,
     );
 
-    // The ribbon lists recorded exchanges; the first snapshot animates nothing
-    expect(screen.getByLabelText("Live agent messages")).toBeInTheDocument();
+    // The first snapshot animates nothing, and nothing loads before a click.
     expect(container.querySelector(".stage-signal")).toBeNull();
+    expect(screen.queryByRole("region", { name: /thinking/ })).toBeNull();
 
-    // Clicking Generation opens the inline Thinking drawer with structured bubbles
     await user.click(screen.getByRole("button", { name: "Inspect Generation" }));
     const drawer = await screen.findByRole("region", {
       name: "Generation thinking",
@@ -110,9 +122,60 @@ describe("ResearcherStage", () => {
     expect(
       screen.getByText("Compare IRE1alpha activation"),
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Hide thinking" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Close thinking panel" }));
+    expect(screen.getByRole("button", { name: "Thinking" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    // The thread stays while the drawer closes, then leaves the page.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("region", { name: "Generation thinking" }),
+      ).toBeNull(),
+    );
+  });
+
+  it("moves a satellite where it is dragged, keeps it there, and resets it", async () => {
+    const user = userEvent.setup();
+    const { container, unmount } = render(<ResearcherStage mode="hero" />);
+    const ranking = screen.getByRole("button", { name: "Inspect Ranking" });
+    const home = ranking.style.getPropertyValue("--x");
+    const homeY = ranking.style.getPropertyValue("--y");
+    expect(screen.queryByRole("button", { name: "Reset layout" })).toBeNull();
+
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: ranking, coords: { clientX: 200, clientY: 200 } },
+      { target: ranking, coords: { clientX: 240, clientY: 180 } },
+      { keys: "[/MouseLeft]", target: ranking, coords: { clientX: 240, clientY: 180 } },
+    ]);
+
+    // A drag is not a click: nothing was selected.
+    expect(ranking).toHaveAttribute("aria-pressed", "false");
+    const moved = Number.parseFloat(ranking.style.getPropertyValue("--x"));
+    expect(moved).toBeCloseTo(Number.parseFloat(home) + 40, 0);
     expect(
-      screen.getByRole("list", { name: "Agent thinking messages" }),
-    ).toBeInTheDocument();
+      Number.parseFloat(ranking.style.getPropertyValue("--y")),
+    ).toBeCloseTo(Number.parseFloat(homeY) - 20, 0);
+    expect(localStorage.getItem("uruk-stage-layout-hero")).toContain("ranking");
+    expect(container.querySelector(".stage-mini-agent.is-dragging")).toBeNull();
+
+    // A fresh stage finds it where it was left.
+    unmount();
+    render(<ResearcherStage mode="hero" />);
+    const again = screen.getByRole("button", { name: "Inspect Ranking" });
+    expect(
+      Number.parseFloat(again.style.getPropertyValue("--x")),
+    ).toBeCloseTo(moved, 0);
+
+    await user.click(screen.getByRole("button", { name: "Reset layout" }));
+    expect(again.style.getPropertyValue("--x")).toBe(home);
+    expect(localStorage.getItem("uruk-stage-layout-hero")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reset layout" })).toBeNull();
   });
 
   it("acts out only the hand-offs and commits recorded between snapshots", () => {
@@ -190,6 +253,105 @@ describe("ResearcherStage", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+function overlaps(a: StageRect, b: StageRect): boolean {
+  return (
+    a.left < b.left + b.width &&
+    b.left < a.left + a.width &&
+    a.top < b.top + b.height &&
+    b.top < a.top + a.height
+  );
+}
+
+function boxes(layout: StageLayout): StageRect[] {
+  return layout.slots.map((slot) => ({
+    left: slot.x - layout.box.width / 2,
+    top: slot.y - layout.box.height / 2,
+    width: layout.box.width,
+    height: layout.box.height,
+  }));
+}
+
+describe("layoutStage", () => {
+  const stages: [StageMode, number, number][] = [
+    ["live", 1520, 520],
+    ["live", 1200, 468],
+    ["live", 960, 400],
+    ["live", 700, 380],
+    ["live", 358, 340],
+    ["hero", 1300, 1083],
+    ["hero", 720, 600],
+    ["hero", 560, 380],
+    ["hero", 340, 340],
+  ];
+
+  for (const [mode, width, height] of stages) {
+    for (const count of [6, 7, 8]) {
+      it(`places ${count} satellites clear of each other on a ${width}x${height} ${mode} stage`, () => {
+        const layout = layoutStage(stageGeometry(width, height, mode), count);
+        const placed = boxes(layout);
+        expect(placed).toHaveLength(count);
+        expect(layout.medallion).toBeGreaterThanOrEqual(24);
+
+        placed.forEach((box, index) => {
+          expect(box.left).toBeGreaterThanOrEqual(0);
+          expect(box.top).toBeGreaterThanOrEqual(0);
+          expect(box.left + box.width).toBeLessThanOrEqual(width);
+          expect(box.top + box.height).toBeLessThanOrEqual(height);
+          expect(overlaps(box, layout.portrait)).toBe(false);
+          if (layout.memory) expect(overlaps(box, layout.memory)).toBe(false);
+          for (const other of placed.slice(index + 1)) {
+            expect(overlaps(box, other)).toBe(false);
+          }
+        });
+
+        // A live chip, where one fits, runs clear of every other box.
+        placed.forEach((box, index) => {
+          const chip = speechChipPlacement(index, layout.slots, layout);
+          if (!chip) return;
+          const centre = box.left + box.width / 2;
+          const start = layout.medallion / 2 + 6;
+          const top = box.top + 4 + layout.medallion * 0.16;
+          const rect: StageRect = {
+            left:
+              chip.side === "right"
+                ? centre + start
+                : centre - start - chip.maxWidth,
+            top,
+            width: chip.maxWidth,
+            height: layout.labelFont * 2.2,
+          };
+          expect(rect.left).toBeGreaterThanOrEqual(0);
+          expect(rect.left + rect.width).toBeLessThanOrEqual(width);
+          expect(overlaps(rect, layout.portrait)).toBe(false);
+          placed.forEach((other, otherIndex) => {
+            if (otherIndex !== index) expect(overlaps(rect, other)).toBe(false);
+          });
+        });
+      });
+    }
+  }
+
+  it("settles a satellite dropped onto others on the nearest free spot", () => {
+    const layout = layoutStage(stageGeometry(1200, 468, "live"), 6);
+    const [generation, reflection, ranking, ...rest] = layout.slots;
+    const others = [generation!, reflection!, ...rest];
+    // Dropped squarely on Generation, Ranking moves only as far as it must.
+    const settled = settleOnStage(generation!, others, layout)!;
+    expect(settled).not.toBeNull();
+    const box = boxes({ ...layout, slots: [settled] })[0]!;
+    for (const other of boxes({ ...layout, slots: others })) {
+      expect(overlaps(box, other)).toBe(false);
+    }
+    expect(overlaps(box, layout.portrait)).toBe(false);
+    expect(overlaps(box, layout.memory!)).toBe(false);
+    expect(
+      Math.hypot(settled.x - generation!.x, settled.y - generation!.y),
+    ).toBeLessThanOrEqual(Math.hypot(layout.box.width, layout.box.height) + 8);
+    // A drop on open stage stays exactly where it was let go.
+    expect(settleOnStage(ranking!, others, layout)).toEqual(ranking);
   });
 });
 

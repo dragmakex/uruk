@@ -132,7 +132,11 @@ export interface ReasoningTrace {
   streaming: boolean;
 }
 
-export interface TaskReasoning {
+/**
+ * One page of a task's provider reasoning, newest reply first: offset 0 is
+ * the most recent trace, and `total` counts the traces that carry reasoning.
+ */
+export interface TaskReasoning extends PageInfo {
   task: {
     id: string;
     role: string;
@@ -215,6 +219,11 @@ export interface RunSnapshot {
   ranking_baseline: { iteration: number; ratings: Record<string, number> } | null;
 }
 
+/** Bounds for a run listing; `state` narrows it to runs in that state. */
+export interface RunsRequest extends PageRequest {
+  state?: RunState;
+}
+
 export interface RunOverview {
   id: string;
   state: RunState;
@@ -293,6 +302,11 @@ export interface LibraryPassageHit extends SourcePassageHit {
   source_title: string | null;
 }
 
+/** One page of a run's sources. */
+export interface SourcePage extends PageBounds {
+  sources: SourceView[];
+}
+
 /** Metadata filters for the library listing; absent means no filter. */
 export interface LibraryFilter {
   access?: string;
@@ -321,6 +335,11 @@ export interface CitationView {
   source_title: string | null;
   locator: string | null;
   resolution: CitationResolutionView;
+}
+
+/** One page of a run's persisted citations. */
+export interface CitationPage extends PageBounds {
+  citations: CitationView[];
 }
 
 export interface ReportView {
@@ -354,12 +373,21 @@ export interface PageRequest {
   through?: number;
 }
 
-/** Server-applied bounds; histories pin an append-only insertion watermark. */
-export interface PageInfo {
+/** Server-applied bounds of one page out of `total` records. */
+export interface PageBounds {
   total: number;
   offset: number;
   limit: number;
+}
+
+/** Page bounds of a history, which pins an append-only insertion watermark. */
+export interface PageInfo extends PageBounds {
   through: number | null;
+}
+
+/** One page of the run listing, newest first. */
+export interface RunPage extends PageBounds {
+  runs: RunOverview[];
 }
 
 export interface CandidatePage extends PageInfo {
@@ -400,15 +428,20 @@ export interface HistoryEntry {
   produced_by: string | null;
 }
 
+/** How all of one candidate's matches ended, whatever page is shown. */
+export type HistoryTally = Record<HistoryResult, number>;
+
 /**
- * Every match the record has for one candidate, newest first. An empty list
- * means the candidate has not fought yet; it does not mean the read failed.
+ * One page of the matches the record has for one candidate, newest first.
+ * `total` and `tally` describe every match, not the page; a `total` of zero
+ * means the candidate has not fought yet, not that the read failed.
  */
-export interface CandidateHistory {
+export interface CandidateHistory extends PageInfo {
   run_id: string;
   item_id: string;
   title: string;
   matches: HistoryEntry[];
+  tally: HistoryTally;
 }
 
 /**
