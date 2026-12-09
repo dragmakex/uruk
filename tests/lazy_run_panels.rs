@@ -445,3 +445,49 @@ async fn overview_filters_before_limit_and_baseline_only_contains_the_visible_ca
     .await;
     assert_eq!(body["candidates"]["items"][0]["title"], "Candidate 0");
 }
+
+#[tokio::test]
+async fn candidate_history_pages_its_matches_and_tallies_all_of_them() {
+    let (app, f) = fixture().await;
+    let (_, board) = read(
+        &app,
+        &format!("/api/runs/{}/candidates?limit=3", f.run_id),
+        common::BROWSER_TOKEN,
+    )
+    .await;
+    // The fixture's seven matches are all between the two leading candidates.
+    let fought = board["candidates"]["items"][0]["id"].as_str().unwrap();
+    let idle = board["candidates"]["items"][2]["id"].as_str().unwrap();
+
+    let (status, body) = read(
+        &app,
+        &format!(
+            "/api/runs/{}/items/{fought}/matches?offset=5&limit=5",
+            f.run_id
+        ),
+        common::BROWSER_TOKEN,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let history = &body["history"];
+    assert_eq!(history["total"], 7);
+    assert_eq!(history["offset"], 5);
+    assert_eq!(
+        history["tally"],
+        json!({"won": 0, "lost": 0, "drew": 0, "unresolved": 7}),
+        "the tally covers every match, not just this page"
+    );
+    let page = history["matches"].as_array().unwrap();
+    assert_eq!(page.len(), 2);
+    assert_eq!(page[0]["opponent_title"], "Candidate 1");
+    assert_eq!(page[0]["rationale"], "Match reason 5");
+
+    let (_, body) = read(
+        &app,
+        &format!("/api/runs/{}/items/{idle}/matches", f.run_id),
+        common::BROWSER_TOKEN,
+    )
+    .await;
+    assert_eq!(body["history"]["total"], 0);
+    assert_eq!(body["history"]["matches"], json!([]));
+}

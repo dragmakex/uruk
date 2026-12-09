@@ -22,7 +22,9 @@ pub use owners::{OwnerDigest, SourceFilter};
 pub use passages::{OwnedPassageHit, PassageHit, StoredPassage, sanitize_match_query};
 pub use queries::{ItemSummary, RunOverview};
 pub use queue::{ENGINE_OWNER, QueueContext, QueueEntry, QueueState, QueueStatus, RunTiming};
-pub use run_panels::{PageInfo, PageRequest, RecordPage, RunRecordCounts};
+pub use run_panels::{
+    MatchTally, PageInfo, PageRequest, RecordPage, RoleTaskFacts, RunRecordCounts,
+};
 pub use search::StoredWork;
 pub use tasks::{BudgetUsage, ReasoningPreview, ReasoningTrace};
 pub use uploads::Upload;

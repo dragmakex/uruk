@@ -982,9 +982,10 @@ mod store_level {
         assert!(
             fixture
                 .store
-                .list_sources_owned(&owner, &filter)
+                .source_page_owned(&owner, &filter, uruk::store::PageRequest::default())
                 .await
                 .unwrap()
+                .records
                 .is_empty(),
             "a literal % matches nothing in 'plain-title'"
         );

@@ -4,7 +4,7 @@
 //! list is rebuilt from it on resume.
 
 use super::writes::RecordBatch;
-use super::{Store, now, to_rfc3339};
+use super::{PageInfo, PageRequest, RecordPage, Store, now, to_rfc3339};
 use crate::records::*;
 use crate::{Error, Result};
 use sqlx::{QueryBuilder, Row, Sqlite, SqliteConnection};
@@ -131,58 +131,61 @@ impl Store {
         rows.iter().map(|b| Ok(serde_json::from_str(b)?)).collect()
     }
 
-    /// Full provider-supplied reasoning traces for one task, oldest first.
+    /// One page of a task's provider-supplied reasoning traces, newest first.
     ///
     /// Request logs remain private diagnostics. This projection reads only
-    /// successful, complete provider replies belonging to the named run and
-    /// task, then copies the explicit OpenAI-compatible `reasoning_content`
-    /// field. Providers that omit the field naturally yield no traces.
-    pub async fn task_reasoning(
+    /// provider replies belonging to the named run and task, and copies out
+    /// just the explicit OpenAI-compatible `reasoning_content` of the
+    /// requested page. Replies without the field are not traces.
+    pub async fn task_reasoning_page(
         &self,
         run_id: &RunId,
         task_id: &TaskId,
-    ) -> Result<Vec<ReasoningTrace>> {
-        let rows = sqlx::query(
-            "SELECT started_at, finished_at, outcome, response
-             FROM request_logs
-             WHERE direction = 'provider'
-               AND run_id = ? AND task_id = ?
-             ORDER BY started_at, id",
-        )
+        request: PageRequest,
+    ) -> Result<RecordPage<ReasoningTrace>> {
+        let request = request.validate()?;
+        const REASONING: &str = "'$.content.body.choices[0].message.reasoning_content'";
+        let traced = format!(
+            "FROM (SELECT id, started_at, finished_at, outcome,
+                          CASE WHEN json_valid(response) THEN response END AS reply
+                   FROM request_logs
+                   WHERE direction = 'provider' AND run_id = ?1 AND task_id = ?2)
+             WHERE json_type(reply, {REASONING}) = 'text'
+               AND json_extract(reply, {REASONING}) != ''"
+        );
+        let mut tx = self.pool().begin().await?;
+        let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) {traced}"))
+            .bind(run_id.as_str())
+            .bind(task_id.as_str())
+            .fetch_one(&mut *tx)
+            .await?;
+        let page = PageInfo::new(total, request, None);
+        let rows = sqlx::query(&format!(
+            "SELECT started_at, finished_at, outcome,
+                    json_extract(reply, {REASONING}) AS content,
+                    CASE WHEN json_type(reply, '$.content.body.model') = 'text'
+                         THEN json_extract(reply, '$.content.body.model') END AS model
+             {traced} ORDER BY started_at DESC, id DESC LIMIT ?3 OFFSET ?4"
+        ))
         .bind(run_id.as_str())
         .bind(task_id.as_str())
-        .fetch_all(self.pool())
+        .bind(page.limit)
+        .bind(page.offset)
+        .fetch_all(&mut *tx)
         .await?;
+        tx.commit().await?;
 
-        let mut traces = Vec::new();
+        let mut records = Vec::with_capacity(rows.len());
         for row in rows {
-            let response: Option<String> = row.try_get("response")?;
-            let Some(response) = response else { continue };
-            let Ok(response) = serde_json::from_str::<serde_json::Value>(&response) else {
-                continue;
-            };
-            let Some(message) = response.pointer("/content/body/choices/0/message") else {
-                continue;
-            };
-            let Some(content) = message
-                .get("reasoning_content")
-                .and_then(serde_json::Value::as_str)
-                .filter(|content| !content.is_empty())
-            else {
-                continue;
-            };
-            traces.push(ReasoningTrace {
+            records.push(ReasoningTrace {
                 started_at: row.try_get("started_at")?,
                 finished_at: row.try_get("finished_at")?,
-                model: response
-                    .pointer("/content/body/model")
-                    .and_then(serde_json::Value::as_str)
-                    .map(ToOwned::to_owned),
-                content: content.to_owned(),
+                model: row.try_get("model")?,
+                content: row.try_get("content")?,
                 streaming: row.try_get::<String, _>("outcome")? == "in_progress",
             });
         }
-        Ok(traces)
+        Ok(RecordPage { page, records })
     }
 
     /// Latest explicit provider reasoning for the displayed tasks, compacted
@@ -196,9 +199,19 @@ impl Store {
             return Ok(HashMap::new());
         }
 
+        // Only the first line of each reply's reasoning leaves SQLite; the
+        // replies themselves (kilobytes each) are never copied out.
         let mut query = QueryBuilder::<Sqlite>::new(
-            "SELECT task_id, outcome, response FROM request_logs
-             WHERE direction = 'provider' AND run_id = ",
+            "SELECT task_id, outcome,
+                    substr(reasoning, 1, instr(reasoning || char(10), char(10))) AS first_line
+             FROM (SELECT task_id, outcome, started_at, id,
+                          CASE WHEN json_valid(response) AND json_type(response,
+                                    '$.content.body.choices[0].message.reasoning_content') = 'text'
+                               THEN json_extract(response,
+                                    '$.content.body.choices[0].message.reasoning_content')
+                          END AS reasoning
+                   FROM request_logs
+                   WHERE direction = 'provider' AND run_id = ",
         );
         query.push_bind(run_id.as_str());
         query.push(" AND task_id IN (");
@@ -206,7 +219,9 @@ impl Store {
         for task_id in task_ids {
             task_binds.push_bind(task_id.as_str());
         }
-        task_binds.push_unseparated(") ORDER BY task_id, started_at DESC, id DESC");
+        task_binds.push_unseparated(
+            ")) WHERE reasoning IS NOT NULL ORDER BY task_id, started_at DESC, id DESC",
+        );
         let rows = query.build().fetch_all(self.pool()).await?;
 
         let mut previews = HashMap::with_capacity(task_ids.len());
@@ -215,19 +230,8 @@ impl Store {
             if previews.contains_key(&task_id) {
                 continue;
             }
-            let response: Option<String> = row.try_get("response")?;
-            let Some(response) = response else { continue };
-            let Ok(response) = serde_json::from_str::<serde_json::Value>(&response) else {
-                continue;
-            };
-            let Some(reasoning) = response
-                .pointer("/content/body/choices/0/message/reasoning_content")
-                .and_then(serde_json::Value::as_str)
-                .filter(|reasoning| !reasoning.is_empty())
-            else {
-                continue;
-            };
-            let first_line = reasoning.lines().next().unwrap_or("").trim();
+            let first_line: String = row.try_get("first_line")?;
+            let first_line = first_line.lines().next().unwrap_or("").trim();
             if first_line.is_empty() {
                 continue;
             }

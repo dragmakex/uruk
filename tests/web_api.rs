@@ -237,46 +237,63 @@ async fn run_snapshot_counts_each_roles_starts_and_committed_records() {
     assert_eq!(supervisor["records"], 0);
 }
 
-#[tokio::test]
-async fn task_reasoning_returns_the_owned_tasks_provider_trace() {
-    let (app, fixture) = seeded_app(Mode::Campaign).await;
-    let task = pending_generation_task(&fixture);
-    fixture.store.enqueue_task(&task, None).await.unwrap();
-    let response = serde_json::json!({
-        "content": {
-            "body": {
-                "choices": [{
-                    "message": {
-                        "content": "answer",
-                        "reasoning_content": "Inspect the evidence before ranking it."
-                    }
-                }],
-                "model": "deepseek-test"
-            }
-        }
-    });
+/// A provider reply as the request log stores it, with `reasoning` as the
+/// model's explicit reasoning (`None` for a reply without any).
+fn provider_reply(reasoning: Option<&str>) -> serde_json::Value {
+    let mut message = serde_json::json!({"content": "answer"});
+    if let Some(reasoning) = reasoning {
+        message["reasoning_content"] = reasoning.into();
+    }
+    serde_json::json!({
+        "content": {"body": {"choices": [{"message": message}], "model": "deepseek-test"}}
+    })
+}
+
+/// Record one provider reply for `task`.
+async fn log_provider_reply(
+    fixture: &common::Fixture,
+    task: &Task,
+    log_id: &str,
+    started_at: &str,
+    reply: serde_json::Value,
+) {
     sqlx::query(
         "INSERT INTO request_logs
          (id,request_id,logical_id,direction,run_id,task_id,attempt,started_at,
           finished_at,status,outcome,request,response)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
     )
-    .bind("log_reasoning_route")
-    .bind("request_reasoning_route")
-    .bind("logical_reasoning_route")
+    .bind(log_id)
+    .bind(format!("request_{log_id}"))
+    .bind(format!("logical_{log_id}"))
     .bind("provider")
     .bind(fixture.run_id.as_str())
     .bind(task.id.as_str())
     .bind(1_i64)
-    .bind("2026-11-06T10:00:00Z")
-    .bind("2026-11-06T10:00:02Z")
+    .bind(started_at)
+    .bind(started_at)
     .bind(200_i64)
     .bind("success")
     .bind("{}")
-    .bind(response.to_string())
+    .bind(reply.to_string())
     .execute(fixture.store.pool())
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn task_reasoning_returns_the_owned_tasks_provider_trace() {
+    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let task = pending_generation_task(&fixture);
+    fixture.store.enqueue_task(&task, None).await.unwrap();
+    log_provider_reply(
+        &fixture,
+        &task,
+        "log_reasoning_route",
+        "2026-11-06T10:00:00Z",
+        provider_reply(Some("Inspect the evidence before ranking it.")),
+    )
+    .await;
 
     let uri = format!("/api/runs/{}/tasks/{}/reasoning", fixture.run_id, task.id);
     let response = app.oneshot(get(&uri)).await.unwrap();
@@ -289,6 +306,120 @@ async fn task_reasoning_returns_the_owned_tasks_provider_trace() {
         body["reasoning"][0]["content"],
         "Inspect the evidence before ranking it."
     );
+}
+
+#[tokio::test]
+async fn task_reasoning_pages_newest_first_and_counts_only_replies_with_reasoning() {
+    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let task = pending_generation_task(&fixture);
+    fixture.store.enqueue_task(&task, None).await.unwrap();
+    for (log_id, started_at, reasoning) in [
+        ("log_first", "2026-11-06T10:00:00Z", Some("first thought")),
+        ("log_silent", "2026-11-06T10:01:00Z", None),
+        ("log_latest", "2026-11-06T10:02:00Z", Some("latest thought")),
+    ] {
+        log_provider_reply(&fixture, &task, log_id, started_at, provider_reply(reasoning)).await;
+    }
+
+    let uri = format!("/api/runs/{}/tasks/{}/reasoning", fixture.run_id, task.id);
+    let page = |query: &'static str| {
+        let app = app.clone();
+        let uri = format!("{uri}{query}");
+        async move { app.oneshot(get(&uri)).await.unwrap() }
+    };
+
+    let newest = body_json(page("?offset=0&limit=1").await).await;
+    assert_eq!(newest["total"], 2, "the reply without reasoning is no trace");
+    assert_eq!(newest["reasoning"].as_array().unwrap().len(), 1);
+    assert_eq!(newest["reasoning"][0]["content"], "latest thought");
+
+    let older = body_json(page("?offset=1&limit=1").await).await;
+    assert_eq!(older["reasoning"][0]["content"], "first thought");
+
+    assert_eq!(page("?limit=0").await.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn last_finished_follows_time_order_where_rfc3339_trims_trailing_zeros() {
+    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    // ".65" is the earlier instant, yet "…05.65Z" sorts after "…05.652Z" as
+    // text, and it is also the later-created task.
+    for (strategy, finished_at) in [
+        ("finished_later", "2026-11-06T10:00:05.652Z"),
+        ("finished_earlier", "2026-11-06T10:00:05.65Z"),
+    ] {
+        let mut task = pending_generation_task(&fixture);
+        task.strategy = strategy.into();
+        fixture.store.enqueue_task(&task, None).await.unwrap();
+        assert!(fixture.store.claim_task(&task.id).await.unwrap());
+        fixture
+            .store
+            .complete_task(
+                &task.id,
+                TaskState::Completed,
+                vec![],
+                CostActual::default(),
+                None,
+            )
+            .await
+            .unwrap();
+        sqlx::query("UPDATE tasks SET body = json_set(body, '$.finished_at', ?) WHERE id = ?")
+            .bind(finished_at)
+            .bind(task.id.as_str())
+            .execute(fixture.store.pool())
+            .await
+            .unwrap();
+    }
+
+    let uri = format!("/api/runs/{}", fixture.run_id);
+    let body = body_json(app.oneshot(get(&uri)).await.unwrap()).await;
+    let generation = body["snapshot"]["agents"]
+        .as_array()
+        .expect("agents")
+        .iter()
+        .find(|agent| agent["role"] == "generation")
+        .expect("generation panel");
+    assert_eq!(generation["last_finished"]["strategy"], "finished_later");
+    assert_eq!(generation["counts"]["completed"], 2);
+}
+
+#[tokio::test]
+async fn run_listing_pages_and_filters_by_state() {
+    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let list = |query: &'static str| {
+        let app = app.clone();
+        async move { app.oneshot(get(&format!("/api/runs{query}"))).await.unwrap() }
+    };
+
+    let running = body_json(list("?state=running&offset=0&limit=1").await).await;
+    assert_eq!(running["total"], 1);
+    assert_eq!(running["runs"][0]["id"], fixture.run_id.as_str());
+
+    let completed = body_json(list("?state=completed").await).await;
+    assert_eq!(completed["total"], 0);
+    assert_eq!(completed["runs"], serde_json::json!([]));
+
+    let unknown = list("?state=sideways").await;
+    assert_eq!(unknown.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(body_json(unknown).await["kind"], "validation");
+}
+
+#[tokio::test]
+async fn source_listings_return_only_the_requested_page() {
+    let (app, fixture) = seeded_app(Mode::Task).await;
+    for name in ["source-a", "source-b", "source-c"] {
+        common::seed_source(&fixture, name, "text").await;
+    }
+    for uri in [
+        format!("/api/runs/{}/sources", fixture.run_id),
+        "/api/library".to_string(),
+    ] {
+        let uri = format!("{uri}?offset=2&limit=2");
+        let page = body_json(app.clone().oneshot(get(&uri)).await.unwrap()).await;
+        assert_eq!(page["total"], 3, "{uri}");
+        assert_eq!(page["offset"], 2, "{uri}");
+        assert_eq!(page["sources"].as_array().unwrap().len(), 1, "{uri}");
+    }
 }
 
 #[tokio::test]

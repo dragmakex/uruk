@@ -6,7 +6,7 @@ use super::{
 use crate::{Error, Result, records::*};
 use serde::{Deserialize, Serialize};
 use sqlx::{QueryBuilder, Row, Sqlite};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// A single requested slice. History reads can pin an insertion watermark so
 /// later (even backdated) records cannot shift an older page.
@@ -56,7 +56,7 @@ pub struct PageInfo {
     pub through: Option<i64>,
 }
 impl PageInfo {
-    fn new(total: i64, request: PageRequest, through: Option<i64>) -> Self {
+    pub(crate) fn new(total: i64, request: PageRequest, through: Option<i64>) -> Self {
         let total = total as u32;
         // A stale page after a dataset shrinks resolves to its last real page.
         let offset = if total == 0 {
@@ -91,7 +91,104 @@ pub struct RunRecordCounts {
     pub searches: u32,
 }
 
+/// One role's task facts for the live panels. Counts come from an index;
+/// only the two tasks a panel displays are decoded.
+#[derive(Debug, Default)]
+pub struct RoleTaskFacts {
+    /// Tasks per state.
+    pub states: Vec<(TaskState, u32)>,
+    /// Times the role's tasks were claimed, retries included.
+    pub starts: u32,
+    /// Records the role's tasks committed.
+    pub records: u32,
+    /// The oldest running task.
+    pub current: Option<Task>,
+    /// The most recently finished task.
+    pub last_finished: Option<Task>,
+}
+
+/// How all of one candidate's matches ended, from its own side.
+#[derive(Debug, Default, Clone, Serialize)]
+pub struct MatchTally {
+    pub won: u32,
+    pub lost: u32,
+    pub drew: u32,
+    pub unresolved: u32,
+}
+
 impl Store {
+    /// Every role that has tasks in `run_id`, by role name.
+    ///
+    /// The cost does not grow with the run's history: the counts are one
+    /// covering-index scan, the running tasks are bounded by the worker
+    /// limit, and each role's latest finished task is one index seek.
+    pub async fn role_task_facts(
+        &self,
+        run_id: &RunId,
+    ) -> Result<BTreeMap<String, RoleTaskFacts>> {
+        // One read transaction, so the counts and the displayed tasks
+        // describe the same instant.
+        let mut tx = self.pool().begin().await?;
+        let mut roles: BTreeMap<String, RoleTaskFacts> = BTreeMap::new();
+
+        let rows = sqlx::query(
+            "SELECT role, state, COUNT(*) AS tasks, SUM(attempts) AS starts,
+                    COALESCE(SUM(output_count), 0) AS records
+             FROM tasks INDEXED BY idx_tasks_panel_counts
+             WHERE run_id = ? GROUP BY role, state",
+        )
+        .bind(run_id.as_str())
+        .fetch_all(&mut *tx)
+        .await?;
+        for row in rows {
+            let state: String = row.get("state");
+            let state = TaskState::parse(&state)
+                .ok_or_else(|| Error::validation(format!("unknown task state {state:?}")))?;
+            let facts = roles.entry(row.get("role")).or_default();
+            facts.states.push((state, row.get::<i64, _>("tasks") as u32));
+            facts.starts += row.get::<i64, _>("starts") as u32;
+            facts.records += row.get::<i64, _>("records") as u32;
+        }
+
+        let running: Vec<Task> = bodies(
+            sqlx::query_scalar(
+                "SELECT body FROM tasks WHERE run_id = ? AND state = 'running'
+                 ORDER BY created_at, id",
+            )
+            .bind(run_id.as_str())
+            .fetch_all(&mut *tx)
+            .await?,
+        )
+        .await?;
+        for task in running {
+            let facts = roles.entry(task.role.as_str().to_string()).or_default();
+            // Strictly earlier only: the first of equal starts stays.
+            if facts
+                .current
+                .as_ref()
+                .is_none_or(|current| task.started_at < current.started_at)
+            {
+                facts.current = Some(task);
+            }
+        }
+
+        for (role, facts) in &mut roles {
+            // Equal finish instants resolve to the later-created task.
+            let body: Option<String> = sqlx::query_scalar(
+                "SELECT body FROM tasks INDEXED BY idx_tasks_panel_finished
+                 WHERE run_id = ? AND role = ? AND finished_key IS NOT NULL
+                 ORDER BY finished_key DESC, created_at DESC, id DESC LIMIT 1",
+            )
+            .bind(run_id.as_str())
+            .bind(role.as_str())
+            .fetch_optional(&mut *tx)
+            .await?;
+            facts.last_finished = body.as_deref().map(serde_json::from_str).transpose()?;
+        }
+        tx.commit().await?;
+        Ok(roles)
+    }
+
     pub async fn match_page(
         &self,
         run_id: &RunId,
@@ -143,6 +240,86 @@ impl Store {
             "SELECT body FROM {table} INDEXED BY idx_{table}_run_page WHERE run_id = ? AND rowid <= ? ORDER BY {order} LIMIT ? OFFSET ?"))
             .bind(run_id.as_str()).bind(through).bind(page.limit).bind(page.offset)
             .fetch_all(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(RecordPage {
+            page,
+            records: bodies(rows).await?,
+        })
+    }
+
+    /// One page of a candidate's own matches, newest first (equal instants
+    /// in ID order), with the tally over all of them. Only the page's
+    /// match bodies are decoded.
+    pub async fn candidate_match_page(
+        &self,
+        run_id: &RunId,
+        item_id: &ItemId,
+        request: PageRequest,
+    ) -> Result<(RecordPage<Match>, MatchTally)> {
+        let request = request.validate()?;
+        const OWN: &str = "FROM matches WHERE run_id = ?1 AND (item_a = ?2 OR item_b = ?2)";
+        let mut tx = self.pool().begin().await?;
+        let outcomes = sqlx::query(&format!(
+            "SELECT outcome, item_a = ?2 AS own_first, COUNT(*) AS matches {OWN}
+             GROUP BY outcome, own_first"
+        ))
+        .bind(run_id.as_str())
+        .bind(item_id.as_str())
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut tally = MatchTally::default();
+        for row in outcomes {
+            let matches = row.get::<i64, _>("matches") as u32;
+            let outcome: String = row.get("outcome");
+            match (outcome.as_str(), row.get::<bool, _>("own_first")) {
+                ("win_a", true) | ("win_b", false) => tally.won += matches,
+                ("win_a", false) | ("win_b", true) => tally.lost += matches,
+                ("draw", _) => tally.drew += matches,
+                _ => tally.unresolved += matches,
+            }
+        }
+        let total = tally.won + tally.lost + tally.drew + tally.unresolved;
+        let page = PageInfo::new(i64::from(total), request, None);
+        let rows = sqlx::query_scalar(&format!(
+            "SELECT body {OWN} ORDER BY created_at DESC, id LIMIT ?3 OFFSET ?4"
+        ))
+        .bind(run_id.as_str())
+        .bind(item_id.as_str())
+        .bind(page.limit)
+        .bind(page.offset)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok((
+            RecordPage {
+                page,
+                records: bodies(rows).await?,
+            },
+            tally,
+        ))
+    }
+
+    /// One page of a run's sources, in recording order.
+    pub async fn source_page(
+        &self,
+        run_id: &RunId,
+        request: PageRequest,
+    ) -> Result<RecordPage<Source>> {
+        let request = request.validate()?;
+        let mut tx = self.pool().begin().await?;
+        let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sources WHERE run_id = ?")
+            .bind(run_id.as_str())
+            .fetch_one(&mut *tx)
+            .await?;
+        let page = PageInfo::new(total, request, None);
+        let rows = sqlx::query_scalar(
+            "SELECT body FROM sources WHERE run_id = ? ORDER BY created_at, id LIMIT ? OFFSET ?",
+        )
+        .bind(run_id.as_str())
+        .bind(page.limit)
+        .bind(page.offset)
+        .fetch_all(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(RecordPage {
             page,

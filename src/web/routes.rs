@@ -4,9 +4,9 @@
 use super::error::{ApiError, ApiResult, rejection_to_error};
 use super::owner::{OwnedItem, OwnedRun, OwnedSource, OwnedTask, Owner};
 use super::{AppState, start, view};
-use crate::records::{AccessLevel, Origin, RunId};
+use crate::records::{AccessLevel, Origin, RunId, RunState};
 use crate::runtime;
-use crate::store::{PageRequest, SourceFilter};
+use crate::store::{PageInfo, PageRequest, SourceFilter};
 use crate::{Error, Result};
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, QueryRejection};
@@ -22,12 +22,72 @@ pub async fn health() -> Json<serde_json::Value> {
     }))
 }
 
+/// Bounds every collection route accepts. Unknown parameters are errors, so
+/// a mistyped one cannot silently answer with the first page.
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListQuery {
+    #[serde(default)]
+    offset: u32,
+    #[serde(default = "list_limit")]
+    limit: u32,
+}
+
+/// Rows per page when a collection route is asked without `limit`.
+const fn list_limit() -> u32 {
+    20
+}
+
+fn page_request(offset: u32, limit: u32) -> PageRequest {
+    PageRequest {
+        offset,
+        limit,
+        through: None,
+    }
+}
+
+/// `{ok, <name>: records}` with the page bounds the server applied.
+fn paged(name: &str, records: impl serde::Serialize, page: &PageInfo) -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "ok": true,
+        name: records,
+        "total": page.total,
+        "offset": page.offset,
+        "limit": page.limit,
+        "through": page.through,
+    }))
+}
+
+/// Bounds and an optional lifecycle filter for the run listing.
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunsQuery {
+    #[serde(default)]
+    offset: u32,
+    #[serde(default = "list_limit")]
+    limit: u32,
+    #[serde(default)]
+    state: Option<String>,
+}
+
+/// This browser's runs, newest first, one page at a time.
 pub async fn list_runs(
     State(state): State<AppState>,
     Owner(owner): Owner,
+    query: std::result::Result<Query<RunsQuery>, QueryRejection>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let runs = state.store().list_run_overviews_owned(&owner).await?;
-    Ok(Json(serde_json::json!({"ok": true, "runs": runs})))
+    let Query(query) = query.map_err(|r| Error::validation(r.body_text()))?;
+    let only = match query.state.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(name) => Some(RunState::parse(name).ok_or_else(|| {
+            Error::validation(format!("state must be a run state; got {name:?}"))
+        })?),
+    };
+    let slice = state
+        .store()
+        .run_overview_page_owned(&owner, only, page_request(query.offset, query.limit))
+        .await?;
+    Ok(paged("runs", slice.records, &slice.page))
 }
 
 pub async fn run_snapshot(
@@ -38,22 +98,26 @@ pub async fn run_snapshot(
     Ok(Json(serde_json::json!({"ok": true, "snapshot": snapshot})))
 }
 
-/// Provider-supplied reasoning for one owner-checked task.
+/// One page of provider-supplied reasoning for an owner-checked task,
+/// newest trace first.
 pub async fn task_reasoning(
     State(state): State<AppState>,
     OwnedTask(task): OwnedTask,
+    query: std::result::Result<Query<ListQuery>, QueryRejection>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let reasoning = state.store().task_reasoning(&task.run_id, &task.id).await?;
-    Ok(Json(serde_json::json!({
-        "ok": true,
-        "task": {
-            "id": task.id.as_str(),
-            "role": task.role.as_str(),
-            "strategy": task.strategy,
-            "state": task.state.as_str(),
-        },
-        "reasoning": reasoning,
-    })))
+    let Query(query) = query.map_err(|r| Error::validation(r.body_text()))?;
+    let slice = state
+        .store()
+        .task_reasoning_page(&task.run_id, &task.id, page_request(query.offset, query.limit))
+        .await?;
+    let Json(mut body) = paged("reasoning", slice.records, &slice.page);
+    body["task"] = serde_json::json!({
+        "id": task.id.as_str(),
+        "role": task.role.as_str(),
+        "strategy": task.strategy,
+        "state": task.state.as_str(),
+    });
+    Ok(Json(body))
 }
 
 pub async fn start_run(
@@ -222,12 +286,18 @@ pub async fn report_agent(
     ))
 }
 
+/// One page of the run's recorded sources, in recording order.
 pub async fn sources(
     State(state): State<AppState>,
     OwnedRun(run_id): OwnedRun,
+    query: std::result::Result<Query<ListQuery>, QueryRejection>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let sources = state.store().list_sources(&run_id).await?;
-    Ok(Json(serde_json::json!({"ok": true, "sources": sources})))
+    let Query(query) = query.map_err(|r| Error::validation(r.body_text()))?;
+    let slice = state
+        .store()
+        .source_page(&run_id, page_request(query.offset, query.limit))
+        .await?;
+    Ok(paged("sources", slice.records, &slice.page))
 }
 
 /// Every recorded tournament match for this run, in recording order, with
@@ -271,27 +341,40 @@ pub async fn candidates(
     }})))
 }
 
-/// One candidate's recorded matches, newest first, each with the rating
-/// movement the verdict caused. `history` is `null` when the candidate is
-/// not in this run, which the route answers as `not_found` rather than as
-/// an empty history that would read like "never fought".
+/// One page of a candidate's recorded matches, newest first, each with the
+/// rating movement the verdict caused, plus the tally over all of them.
+/// `history` is `null` when the candidate is not in this run, which the
+/// route answers as `not_found` rather than as an empty history that would
+/// read like "never fought".
 pub async fn candidate_matches(
     State(state): State<AppState>,
     OwnedItem { run_id, item }: OwnedItem,
+    query: std::result::Result<Query<ListQuery>, QueryRejection>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let history = view::candidate_history(state.store(), &run_id, &item.id).await?;
+    let Query(query) = query.map_err(|r| Error::validation(r.body_text()))?;
+    let history = view::candidate_history(
+        state.store(),
+        &run_id,
+        &item.id,
+        page_request(query.offset, query.limit),
+    )
+    .await?;
     match history {
         Some(history) => Ok(Json(serde_json::json!({ "ok": true, "history": history }))),
         None => Err(ApiError(crate::Error::not_found("no such candidate"))),
     }
 }
 
-/// Metadata filters for the library listing. Empty values mean "no
-/// filter" (an untouched form field submits an empty string); unknown
+/// Bounds and metadata filters for the library listing. Empty values mean
+/// "no filter" (an untouched form field submits an empty string); unknown
 /// parameter names and unknown filter values are validation errors.
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LibraryQuery {
+    #[serde(default)]
+    offset: u32,
+    #[serde(default = "list_limit")]
+    limit: u32,
     #[serde(default)]
     access: Option<String>,
     #[serde(default)]
@@ -337,9 +420,13 @@ pub async fn library(
     query: std::result::Result<Query<LibraryQuery>, QueryRejection>,
 ) -> ApiResult<Json<serde_json::Value>> {
     let Query(query) = query.map_err(|r| Error::validation(r.body_text()))?;
+    let request = page_request(query.offset, query.limit);
     let filter = library_filter(query)?;
-    let sources = state.store().list_sources_owned(&owner, &filter).await?;
-    Ok(Json(serde_json::json!({"ok": true, "sources": sources})))
+    let slice = state
+        .store()
+        .source_page_owned(&owner, &filter, request)
+        .await?;
+    Ok(paged("sources", slice.records, &slice.page))
 }
 
 /// Owner-wide passage search over every run this browser created.
@@ -482,18 +569,26 @@ pub async fn source_passages(
     })))
 }
 
-/// Structured citation inspection: every persisted citation of the run
-/// with its honest resolution (see [`crate::report::collect_citations`]).
+/// Structured citation inspection: one page of the run's persisted
+/// citations, each with its honest resolution (see
+/// [`crate::report::collect_citations`]).
 pub async fn citations(
     State(state): State<AppState>,
     OwnedRun(run_id): OwnedRun,
+    query: std::result::Result<Query<ListQuery>, QueryRejection>,
 ) -> ApiResult<Json<serde_json::Value>> {
+    let Query(query) = query.map_err(|r| Error::validation(r.body_text()))?;
+    let request = page_request(query.offset, query.limit).validate()?;
     let citations = crate::report::collect_citations(state.store(), &run_id).await?;
-    Ok(Json(serde_json::json!({
-        "ok": true,
-        "run_id": run_id.as_str(),
-        "citations": citations,
-    })))
+    let page = PageInfo::new(citations.len() as i64, request, None);
+    let records: Vec<_> = citations
+        .into_iter()
+        .skip(page.offset as usize)
+        .take(page.limit as usize)
+        .collect();
+    let Json(mut body) = paged("citations", records, &page);
+    body["run_id"] = serde_json::json!(run_id.as_str());
+    Ok(Json(body))
 }
 
 #[derive(Debug, serde::Deserialize)]

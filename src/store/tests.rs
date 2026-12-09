@@ -197,7 +197,11 @@ async fn task_reasoning_projects_only_explicit_provider_reasoning() {
     .await
     .unwrap();
 
-    let traces = store.task_reasoning(&run.id, &task.id).await.unwrap();
+    let traces = store
+        .task_reasoning_page(&run.id, &task.id, PageRequest::default())
+        .await
+        .unwrap()
+        .records;
     assert_eq!(traces.len(), 1);
     assert_eq!(traces[0].model.as_deref(), Some("deepseek-test"));
     assert_eq!(
@@ -307,7 +311,11 @@ async fn task_reasoning_exposes_a_checkpointed_in_progress_stream() {
     .await
     .unwrap();
 
-    let traces = store.task_reasoning(&run.id, &task.id).await.unwrap();
+    let traces = store
+        .task_reasoning_page(&run.id, &task.id, PageRequest::default())
+        .await
+        .unwrap()
+        .records;
     assert_eq!(traces.len(), 1);
     assert!(traces[0].streaming);
     assert_eq!(traces[0].content, "Read the first source.\nNow compare it.");

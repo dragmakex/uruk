@@ -6,7 +6,9 @@
 
 use crate::Result;
 use crate::records::*;
-use crate::store::{BudgetUsage, ItemSummary, PageInfo, PageRequest, QueueState, Store};
+use crate::store::{
+    BudgetUsage, ItemSummary, MatchTally, PageInfo, PageRequest, QueueState, RoleTaskFacts, Store,
+};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 
@@ -130,16 +132,16 @@ pub struct TaskCounts {
 }
 
 impl TaskCounts {
-    fn add(&mut self, state: TaskState) {
+    fn add(&mut self, state: TaskState, tasks: u32) {
         match state {
-            TaskState::Pending => self.pending += 1,
-            TaskState::Blocked => self.blocked += 1,
-            TaskState::Running => self.running += 1,
+            TaskState::Pending => self.pending += tasks,
+            TaskState::Blocked => self.blocked += tasks,
+            TaskState::Running => self.running += tasks,
 
-            TaskState::Completed => self.completed += 1,
-            TaskState::Failed => self.failed += 1,
-            TaskState::Cancelled => self.cancelled += 1,
-            TaskState::Uncertain => self.uncertain += 1,
+            TaskState::Completed => self.completed += tasks,
+            TaskState::Failed => self.failed += tasks,
+            TaskState::Cancelled => self.cancelled += tasks,
+            TaskState::Uncertain => self.uncertain += tasks,
         }
     }
 
@@ -267,46 +269,29 @@ fn task_facts(
     }
 }
 
-/// Group tasks by role name, preserving creation order within each group.
-fn tasks_by_role(tasks: &[Task]) -> BTreeMap<&'static str, Vec<&Task>> {
-    let mut by_role: BTreeMap<&'static str, Vec<&Task>> = BTreeMap::new();
-    for task in tasks {
-        by_role.entry(task.role.as_str()).or_default().push(task);
-    }
-    by_role
-}
-
 fn panel_for_role(
     role: &str,
-    tasks: &[&Task],
+    facts: &RoleTaskFacts,
     reasoning_previews: &HashMap<String, crate::store::ReasoningPreview>,
 ) -> AgentPanel {
     let mut counts = TaskCounts::default();
-    let mut starts = 0u32;
-    let mut records = 0u32;
-    for task in tasks {
-        counts.add(task.state);
-        starts += task.attempts;
-        records += task.output_refs.len() as u32;
+    for (state, tasks) in &facts.states {
+        counts.add(*state, *tasks);
     }
-    let current = tasks
-        .iter()
-        .filter(|t| t.state == TaskState::Running)
-        .min_by_key(|t| t.started_at)
-        .map(|t| task_facts(t, reasoning_previews));
-    let last_finished = tasks
-        .iter()
-        .filter(|t| t.finished_at.is_some())
-        .max_by_key(|t| t.finished_at)
-        .map(|t| task_facts(t, reasoning_previews));
     AgentPanel {
         role: role.to_string(),
         state: worker_state(&counts).to_string(),
         counts,
-        starts,
-        records,
-        current,
-        last_finished,
+        starts: facts.starts,
+        records: facts.records,
+        current: facts
+            .current
+            .as_ref()
+            .map(|task| task_facts(task, reasoning_previews)),
+        last_finished: facts
+            .last_finished
+            .as_ref()
+            .map(|task| task_facts(task, reasoning_previews)),
         assignments: None,
     }
 }
@@ -484,47 +469,51 @@ pub struct HistoryEntry {
     pub produced_by: Option<String>,
 }
 
-/// Everything the record says about one candidate's matches, newest first.
+/// One newest-first page of what the record says about a candidate's
+/// matches, with the tally over all of them.
 #[derive(Debug, Serialize)]
 pub struct CandidateHistory {
     pub run_id: String,
     pub item_id: String,
-    /// The candidate's title, or its ID when the item record is gone.
     pub title: String,
+    #[serde(flatten)]
+    pub page: PageInfo,
+    pub tally: MatchTally,
     pub matches: Vec<HistoryEntry>,
 }
 
-/// Build one candidate's match history. `None` when the run has no such
-/// item: a route that answers `null` for a candidate it cannot find is
-/// clearer than an empty history that reads like "never fought".
+/// Build one page of a candidate's match history. `None` when the run has
+/// no such item: a route that answers `null` for a candidate it cannot find
+/// is clearer than an empty history that reads like "never fought".
 pub async fn candidate_history(
     store: &Store,
     run_id: &RunId,
     item_id: &ItemId,
+    request: PageRequest,
 ) -> Result<Option<CandidateHistory>> {
-    let titles: HashMap<String, String> = store
-        .item_summaries(run_id, None)
-        .await?
-        .into_iter()
-        .map(|item| (item.id.as_str().to_string(), item.title))
+    let (slice, tally) = store
+        .candidate_match_page(run_id, item_id, request)
+        .await?;
+    let ids: Vec<ItemId> = slice
+        .records
+        .iter()
+        .flat_map(|m| [m.item_a.clone(), m.item_b.clone()])
+        .chain([item_id.clone()])
         .collect();
-    let title = match titles.get(item_id.as_str()) {
-        Some(title) => title.clone(),
-        None => return Ok(None),
+    let titles = store.item_titles(run_id, &ids).await?;
+    let Some(title) = titles.get(item_id.as_str()).cloned() else {
+        return Ok(None);
     };
 
-    let mut entries: Vec<HistoryEntry> = store
-        .list_matches(run_id)
-        .await?
+    let matches = slice
+        .records
         .iter()
-        .filter_map(|m| {
+        .map(|m| {
             let own_first = m.item_a == *item_id;
             let (opponent, before, after) = if own_first {
                 (&m.item_b, m.rating_a_before, m.rating_a_after)
-            } else if m.item_b == *item_id {
-                (&m.item_a, m.rating_b_before, m.rating_b_after)
             } else {
-                return None;
+                (&m.item_a, m.rating_b_before, m.rating_b_after)
             };
             let result = match (m.outcome, own_first) {
                 (MatchOutcome::WinA, true) | (MatchOutcome::WinB, false) => "won",
@@ -532,7 +521,7 @@ pub async fn candidate_history(
                 (MatchOutcome::Draw, _) => "drew",
                 (MatchOutcome::InsufficientBasis, _) => "unresolved",
             };
-            Some(HistoryEntry {
+            HistoryEntry {
                 id: m.id.as_str().to_string(),
                 opponent_id: opponent.as_str().to_string(),
                 opponent_title: titles
@@ -548,17 +537,17 @@ pub async fn candidate_history(
                 delta: after - before,
                 created_at: rfc3339(m.created_at),
                 produced_by: m.produced_by.as_ref().map(|task| task.as_str().to_string()),
-            })
+            }
         })
         .collect();
-    // Newest first: a history is read from the most recent result back.
-    entries.sort_by(|a, b| b.created_at.cmp(&a.created_at));
 
     Ok(Some(CandidateHistory {
         run_id: run_id.as_str().to_string(),
         item_id: item_id.as_str().to_string(),
         title,
-        matches: entries,
+        page: slice.page,
+        tally,
+        matches,
     }))
 }
 
@@ -569,7 +558,7 @@ pub async fn run_snapshot(store: &Store, run_id: &RunId) -> Result<RunSnapshot> 
     let plan = store.current_plan(run_id).await?;
     let timing = store.run_timing(run_id).await?;
     let queue = store.queue_context(run_id).await?;
-    let tasks = store.list_tasks(run_id).await?;
+    let by_role = store.role_task_facts(run_id).await?;
     let usage = store.budget_usage(run_id).await?;
     let rubric = plan.as_ref().map(|p| &p.id);
     let items = store
@@ -592,36 +581,23 @@ pub async fn run_snapshot(store: &Store, run_id: &RunId) -> Result<RunSnapshot> 
     let decisions = store.count_decisions(run_id).await?;
     // Worker roles come from the plan; roles that already have tasks but
     // fell out of a revised plan still get a panel so no work is hidden.
-    let by_role = tasks_by_role(&tasks);
     let mut roles: Vec<String> = plan.as_ref().map(|p| p.roles.clone()).unwrap_or_default();
     for role in by_role.keys() {
-        if *role != "supervisor" && !roles.iter().any(|r| r == role) {
-            roles.push((*role).to_string());
+        if role != "supervisor" && !roles.contains(role) {
+            roles.push(role.clone());
         }
     }
 
-    let mut preview_task_ids = Vec::with_capacity(by_role.len() * 2);
-    for role_tasks in by_role.values() {
-        if let Some(task) = role_tasks
-            .iter()
-            .filter(|task| task.state == TaskState::Running)
-            .min_by_key(|task| task.started_at)
-        {
-            preview_task_ids.push(task.id.clone());
-        }
-        if let Some(task) = role_tasks
-            .iter()
-            .filter(|task| task.finished_at.is_some())
-            .max_by_key(|task| task.finished_at)
-        {
-            preview_task_ids.push(task.id.clone());
-        }
-    }
+    let preview_task_ids: Vec<TaskId> = by_role
+        .values()
+        .flat_map(|facts| facts.current.iter().chain(&facts.last_finished))
+        .map(|task| task.id.clone())
+        .collect();
     let reasoning_previews = store
         .task_reasoning_previews(run_id, &preview_task_ids)
         .await?;
 
-    let empty: Vec<&Task> = Vec::new();
+    let empty = RoleTaskFacts::default();
     let mut agents = Vec::with_capacity(roles.len() + 1);
     let mut workers_busy = 0u32;
     let mut assignments = Vec::with_capacity(roles.len());
@@ -629,8 +605,11 @@ pub async fn run_snapshot(store: &Store, run_id: &RunId) -> Result<RunSnapshot> 
 
     let mut worker_panels = Vec::with_capacity(roles.len());
     for role in &roles {
-        let role_tasks = by_role.get(role.as_str()).unwrap_or(&empty);
-        let panel = panel_for_role(role, role_tasks, &reasoning_previews);
+        let panel = panel_for_role(
+            role,
+            by_role.get(role).unwrap_or(&empty),
+            &reasoning_previews,
+        );
         open_tasks += panel.counts.open();
         if panel.counts.running > 0 {
             workers_busy += 1;
@@ -648,8 +627,11 @@ pub async fn run_snapshot(store: &Store, run_id: &RunId) -> Result<RunSnapshot> 
         worker_panels.push(panel);
     }
 
-    let supervisor_tasks = by_role.get("supervisor").unwrap_or(&empty);
-    let mut supervisor = panel_for_role("supervisor", supervisor_tasks, &reasoning_previews);
+    let mut supervisor = panel_for_role(
+        "supervisor",
+        by_role.get("supervisor").unwrap_or(&empty),
+        &reasoning_previews,
+    );
     open_tasks += supervisor.counts.open();
     supervisor.state = supervisor_state(run.state, open_tasks).to_string();
     supervisor.assignments = Some(assignments);

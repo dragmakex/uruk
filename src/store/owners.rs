@@ -16,8 +16,8 @@
 //!   `not_found` by the owner-scoped reads — exactly like a run that does
 //!   not exist — never adopted by or exposed to a web visitor.
 
-use super::{Store, now, queries, to_rfc3339};
-use crate::records::{AccessLevel, Goal, Run, RunId, Source};
+use super::{PageInfo, PageRequest, RecordPage, Store, now, queries, to_rfc3339};
+use crate::records::{AccessLevel, Goal, Run, RunId, RunState, Source};
 use crate::store::RunOverview;
 use crate::{Error, Result};
 use sha2::{Digest, Sha256};
@@ -108,77 +108,96 @@ impl Store {
         self.get_run(run_id).await
     }
 
-    /// The owner-scoped run listing: newest first, ties broken by id, runs
-    /// of other owners and ownerless runs excluded, with queue positions,
-    /// all read in one snapshot.
-    pub async fn list_run_overviews_owned(&self, owner: &OwnerDigest) -> Result<Vec<RunOverview>> {
+    /// One page of the owner-scoped run listing: newest first, ties broken
+    /// by id, optionally only runs in `state`, runs of other owners and
+    /// ownerless runs excluded, with queue positions, all read in one
+    /// snapshot.
+    pub async fn run_overview_page_owned(
+        &self,
+        owner: &OwnerDigest,
+        state: Option<RunState>,
+        request: PageRequest,
+    ) -> Result<RecordPage<RunOverview>> {
+        let request = request.validate()?;
+        let state = state.map(RunState::as_str);
+        const OWNED: &str = "JOIN run_owners o ON o.run_id = r.id
+             WHERE o.owner_digest = ?1 AND (?2 IS NULL OR r.state = ?2)";
         let mut tx = self.pool().begin().await?;
+        let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM runs r {OWNED}"))
+            .bind(owner.as_str())
+            .bind(state)
+            .fetch_one(&mut *tx)
+            .await?;
+        let page = PageInfo::new(total, request, None);
         let rows = sqlx::query(&format!(
-            "{} JOIN run_owners o ON o.run_id = r.id
-             WHERE o.owner_digest = ?
-             ORDER BY r.created_at DESC, r.id",
+            "{} {OWNED} ORDER BY r.created_at DESC, r.id LIMIT ?3 OFFSET ?4",
             queries::OVERVIEW_SELECT
         ))
         .bind(owner.as_str())
+        .bind(state)
+        .bind(page.limit)
+        .bind(page.offset)
         .fetch_all(&mut *tx)
         .await?;
-        let mut overviews: Vec<RunOverview> = rows
+        let mut records: Vec<RunOverview> = rows
             .iter()
             .map(queries::overview_from_row)
             .collect::<Result<_>>()?;
-        queries::attach_queue_positions_in_tx(&mut tx, &mut overviews).await?;
+        queries::attach_queue_positions_in_tx(&mut tx, &mut records).await?;
         tx.commit().await?;
-        Ok(overviews)
+        Ok(RecordPage { page, records })
     }
 
-    /// The owner-scoped source library: every source recorded by one of
-    /// the owner's runs that passes `filter`, newest first, ties broken by
-    /// id. The owner join and every filter run inside the one SQL query.
+    /// One page of the owner-scoped source library: sources recorded by
+    /// the owner's runs that pass `filter`, newest first, ties broken by
+    /// id. The owner join, every filter and the bounds run inside SQL.
     ///
     /// The text filter uses `instr` on the stored metadata, so `%` and `_`
     /// are literal characters, not patterns; case folding is SQLite's
     /// `lower`, which is ASCII-only.
-    pub async fn list_sources_owned(
+    pub async fn source_page_owned(
         &self,
         owner: &OwnerDigest,
         filter: &SourceFilter,
-    ) -> Result<Vec<Source>> {
-        let mut sql = String::from(
-            "SELECT s.body FROM sources s
+        request: PageRequest,
+    ) -> Result<RecordPage<Source>> {
+        let request = request.validate()?;
+        // An absent filter binds NULL and matches every source.
+        const OWNED: &str = "FROM sources s
              JOIN run_owners o ON o.run_id = s.run_id
-             WHERE o.owner_digest = ?",
-        );
-        if filter.access.is_some() {
-            sql.push_str(" AND s.access = ?");
-        }
-        if filter.origin_kind.is_some() {
-            sql.push_str(" AND json_extract(s.body, '$.origin.kind') = ?");
-        }
-        if filter.text.is_some() {
-            sql.push_str(
-                " AND (instr(lower(coalesce(json_extract(s.body, '$.title'), '')), lower(?)) > 0
-                   OR instr(lower(coalesce(json_extract(s.body, '$.authors'), '')), lower(?)) > 0
-                   OR instr(lower(coalesce(json_extract(s.body, '$.identifier'), '')), lower(?)) > 0)",
-            );
-        }
-        sql.push_str(" ORDER BY s.created_at DESC, s.id");
-
-        let mut query = sqlx::query_scalar(&sql).bind(owner.as_str());
-        if let Some(access) = filter.access {
-            query = query.bind(access.as_str());
-        }
-        if let Some(kind) = &filter.origin_kind {
-            query = query.bind(kind.as_str());
-        }
-        if let Some(text) = &filter.text {
-            query = query
-                .bind(text.as_str())
-                .bind(text.as_str())
-                .bind(text.as_str());
-        }
-
-        let rows = query.fetch_all(self.pool()).await?;
-        queries::bodies(rows).await
+             WHERE o.owner_digest = ?1
+               AND (?2 IS NULL OR s.access = ?2)
+               AND (?3 IS NULL OR json_extract(s.body, '$.origin.kind') = ?3)
+               AND (?4 IS NULL
+                    OR instr(lower(coalesce(json_extract(s.body, '$.title'), '')), lower(?4)) > 0
+                    OR instr(lower(coalesce(json_extract(s.body, '$.authors'), '')), lower(?4)) > 0
+                    OR instr(lower(coalesce(json_extract(s.body, '$.identifier'), '')), lower(?4)) > 0)";
+        let access = filter.access.map(AccessLevel::as_str);
+        let mut tx = self.pool().begin().await?;
+        let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) {OWNED}"))
+            .bind(owner.as_str())
+            .bind(access)
+            .bind(filter.origin_kind.as_deref())
+            .bind(filter.text.as_deref())
+            .fetch_one(&mut *tx)
+            .await?;
+        let page = PageInfo::new(total, request, None);
+        let rows = sqlx::query_scalar(&format!(
+            "SELECT s.body {OWNED} ORDER BY s.created_at DESC, s.id LIMIT ?5 OFFSET ?6"
+        ))
+        .bind(owner.as_str())
+        .bind(access)
+        .bind(filter.origin_kind.as_deref())
+        .bind(filter.text.as_deref())
+        .bind(page.limit)
+        .bind(page.offset)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(RecordPage {
+            page,
+            records: queries::bodies(rows).await?,
+        })
     }
 }
 

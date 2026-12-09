@@ -223,9 +223,11 @@ cannot quietly skip the check.
 | Route | Meaning |
 | --- | --- |
 | `GET /api/health` | liveness and version; public, never sets a cookie |
-| `GET /api/runs` | this browser's runs, with goal, state, queue position, and provider wait |
+| `GET /api/runs` | a page of this browser's runs, newest first, with goal, state, queue position, and provider wait; optional `state` filter |
 | `POST /api/runs` | start a run owned by this browser: `{goal, mode?, ranking?, …}`; it is enqueued, not executed at once |
 | `GET /api/runs/{id}` | run metadata, counts, agents and bounded leading-five overview |
+| `GET /api/runs/{id}/tasks/{tid}/reasoning` | a page of one task's provider reasoning, newest reply first; `total` counts only replies that carried reasoning |
+| `GET /api/runs/{id}/items/{iid}/matches` | a page of one candidate's matches, newest first, with a `tally` of results over all of them |
 | `POST /api/runs/{id}/stop` | durable stop request; works on queued and provider-waiting runs too |
 | `GET /api/runs/{id}/events` | SSE stream of snapshots |
 | `GET /api/runs/{id}/tournament` | requested match-log page, newest first |
@@ -235,16 +237,22 @@ cannot quietly skip the check.
 | `GET /api/runs/{id}/report.pdf` | `REPORT.pdf` download (derived on demand for pre-PDF exports) |
 | `GET /api/runs/{id}/report.md` | `REPORT.md` download, canonical bytes verbatim |
 | `GET /api/runs/{id}/report.json` | `AGENT_REPORT.json` download, structured persisted audit snapshot |
-| `GET /api/runs/{id}/sources` | the run's recorded sources |
+| `GET /api/runs/{id}/sources` | a page of the run's recorded sources |
 | `GET /api/runs/{id}/sources/{sid}` | one source with its indexed passage count |
 | `GET /api/runs/{id}/sources/{sid}/passages` | browse (`offset`/`limit`) or search (`q`) one source's passages |
 | `GET /api/runs/{id}/passages?q=…` | local FTS5 passage search |
-| `GET /api/runs/{id}/citations` | every persisted citation with its honest resolution |
-| `GET /api/library` | all sources across this browser's runs; filters `access`, `origin`, `q` |
+| `GET /api/runs/{id}/citations` | a page of persisted citations, each with its honest resolution |
+| `GET /api/library` | a page of all sources across this browser's runs; filters `access`, `origin`, `q` |
 | `GET /api/library/passages?q=…` | BM25 passage search across every owned run |
 | `POST /api/uploads?name=…` | store raw request bytes as an owner-bound file |
 | `GET /api/uploads` | this browser's uploads, newest first |
 | `DELETE /api/uploads/{id}` | remove an upload this browser owns |
+
+Every list route above that says "a page" takes `offset` (default `0`) and
+`limit` (default `20`, valid `1..=100`) and answers with `total`, `offset`,
+`limit` and `through` beside the rows, so the web UI reads one page at a
+time and loads the next on request. `GET /api/runs?state=running` lists only
+runs in that state; an unknown state is a `validation` error.
 
 A run's configuration is fixed when it starts. The only command after
 start is `stop`; there is no way to add input or change the goal, and a
