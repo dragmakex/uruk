@@ -343,8 +343,10 @@
 }
 
 /* What a thinking satellite is on, beside its medallion where it covers no
-   one; ResearcherStage.tsx sets the side and the width it has room for. */
+   one; ResearcherStage.tsx sets the side and the width it has room for, and
+   shows only the words that fit before the typing dots. */
 .stage-live-chip {
+  --chip-from: -6px;
   position: absolute;
   top: calc(4px + var(--sat-medallion) * 0.16);
   z-index: 6;
@@ -352,6 +354,7 @@
   padding: 0 0.9em;
   display: flex;
   align-items: center;
+  gap: 0.45em;
   border-radius: 1.1em 1.1em 1.1em 0.35em;
   border: var(--hairline) solid
     color-mix(in srgb, var(--mini-accent) 42%, var(--glass-border));
@@ -361,9 +364,9 @@
   font-weight: 560;
   color: var(--ink);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   pointer-events: none;
+  transform-origin: left center;
+  animation: stage-chip-in 420ms var(--ease-spring) both;
 }
 
 .stage-live-chip--right {
@@ -371,8 +374,51 @@
 }
 
 .stage-live-chip--left {
+  --chip-from: 6px;
   right: calc(50% + var(--sat-medallion) / 2 + 6px);
   border-radius: 1.1em 1.1em 0.35em 1.1em;
+  transform-origin: right center;
+}
+
+.stage-live-chip-text {
+  min-width: 0;
+  overflow: hidden;
+  animation: stage-chip-text-in 280ms var(--ease-spring) both;
+}
+
+.stage-live-chip .thinking-dots {
+  flex: none;
+  gap: 0.22em;
+  color: var(--mini-accent);
+}
+
+.stage-live-chip .thinking-dots i {
+  width: 0.32em;
+  height: 0.32em;
+}
+
+/* Springs out of the medallion it belongs to. */
+@keyframes stage-chip-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--chip-from)) scale(0.82);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* A new line rises into place over the one it replaces. */
+@keyframes stage-chip-text-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.4em);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 /* The Supervisor (00): bottom-centred, as tall as the stage allows. The

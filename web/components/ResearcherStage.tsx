@@ -4,6 +4,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -640,7 +641,7 @@ export function speechChipPlacement(
   const sides: readonly (1 | -1)[] =
     self.x < layout.origin.x ? [1, -1] : [-1, 1];
   for (const toward of sides) {
-    const maxWidth = Math.floor(Math.min(font * 14.4, room(toward)));
+    const maxWidth = Math.floor(Math.min(font * 22, room(toward)));
     if (maxWidth >= font * 6.5) {
       return { side: toward === 1 ? "right" : "left", maxWidth };
     }
@@ -1256,15 +1257,95 @@ const MiniSatellite = memo(function MiniSatellite({
 
       {/* What this satellite is working on, where it covers no one else */}
       {liveSpeech && chipSide && !isDragging && (
-        <span
-          className={`stage-live-chip stage-live-chip--${chipSide}`}
-          style={{ maxWidth: chipWidth }}
-          aria-hidden="true"
-        >
-          {liveSpeech}
-        </span>
+        <LiveSpeechChip text={liveSpeech} side={chipSide} maxWidth={chipWidth} />
       )}
     </m.button>
+  );
+});
+
+/**
+ * The longest run of whole words from `text` that fits `width` pixels in
+ * `source`'s type, without trailing punctuation; a first word too long on
+ * its own is cut by character. Measured off-screen, never in the chip.
+ */
+function fitWords(text: string, width: number, source: HTMLElement): string {
+  const style = getComputedStyle(source);
+  const probe = document.createElement("span");
+  probe.style.cssText =
+    "position:absolute;left:-9999px;top:0;visibility:hidden;white-space:pre";
+  probe.style.fontFamily = style.fontFamily;
+  probe.style.fontSize = style.fontSize;
+  probe.style.fontWeight = style.fontWeight;
+  probe.style.fontStyle = style.fontStyle;
+  probe.style.letterSpacing = style.letterSpacing;
+  document.body.append(probe);
+  const fits = (candidate: string): boolean => {
+    probe.textContent = candidate;
+    return probe.getBoundingClientRect().width <= width;
+  };
+
+  const words = text.split(" ");
+  // Binary search on the word count: `low` words always fit.
+  let low = 0;
+  let high = words.length;
+  while (low < high) {
+    const mid = (low + high + 1) >> 1;
+    if (fits(words.slice(0, mid).join(" "))) low = mid;
+    else high = mid - 1;
+  }
+  let shown = words.slice(0, low).join(" ");
+  if (shown === "") {
+    const first = words[0] ?? "";
+    let end = first.length;
+    while (end > 1 && !fits(first.slice(0, end))) end -= 1;
+    shown = first.slice(0, end);
+  }
+  probe.remove();
+  return shown.replace(/[\s,;:.\-–—]+$/, "");
+}
+
+/**
+ * What a thinking satellite is working on: as many whole words as the chip
+ * has room for, then live typing dots. It springs out of the medallion, and
+ * each new line fades in over the last.
+ */
+const LiveSpeechChip = memo(function LiveSpeechChip({
+  text,
+  side,
+  maxWidth,
+}: {
+  text: string;
+  side: SpeechChip["side"];
+  maxWidth: number;
+}) {
+  const textRef = useRef<HTMLSpanElement | null>(null);
+  const key = `${maxWidth}\u0000${text}`;
+  const [fit, setFit] = useState<{ key: string; shown: string } | null>(null);
+  const shown = fit?.key === key ? fit.shown : text;
+
+  // The full line renders first; if it overflows, the words that fit
+  // replace it before the browser paints.
+  useLayoutEffect(() => {
+    const element = textRef.current;
+    if (!element || element.scrollWidth <= element.clientWidth) return;
+    setFit({ key, shown: fitWords(text, element.clientWidth, element) });
+  }, [key, text]);
+
+  return (
+    <span
+      className={`stage-live-chip stage-live-chip--${side}`}
+      style={{ maxWidth }}
+      aria-hidden="true"
+    >
+      <span key={key} ref={textRef} className="stage-live-chip-text">
+        {shown}
+      </span>
+      <span className="thinking-dots">
+        <i />
+        <i />
+        <i />
+      </span>
+    </span>
   );
 });
 
@@ -1410,11 +1491,9 @@ const StageOrbit = memo(function StageOrbit({
               isDragging={drag?.role === worker.role}
               liveSpeech={
                 chip
-                  ? shortSpeech(
-                      worker.reasoningPreview?.split(/\r?\n/, 1)[0] ??
-                        worker.activity,
-                      32,
-                    )
+                  ? (worker.reasoningPreview?.split(/\r?\n/, 1)[0] || worker.activity)
+                      .replace(/\s+/g, " ")
+                      .trim()
                   : null
               }
               chipSide={chip?.side ?? null}
