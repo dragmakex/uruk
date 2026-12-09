@@ -33,6 +33,8 @@ function panel(role: string, taskId: string | null): AgentPanel {
     role,
     state: taskId === null ? "idle" : "thinking",
     counts,
+    starts: taskId === null ? 0 : 1,
+    records: 0,
     current:
       taskId === null
         ? null

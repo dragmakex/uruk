@@ -171,6 +171,12 @@ pub struct AgentPanel {
     /// (nothing open).
     pub state: String,
     pub counts: TaskCounts,
+    /// Times this role's tasks were claimed for execution, retries included.
+    /// It only grows, so a rise between snapshots is a hand-off that happened.
+    pub starts: u32,
+    /// Records this role's tasks committed to the run's shared storage. It
+    /// only grows, so a rise between snapshots is a commit that happened.
+    pub records: u32,
     /// The oldest currently running task, when there is one.
     pub current: Option<TaskFacts>,
     /// The most recently finished task, for context when idle.
@@ -276,8 +282,12 @@ fn panel_for_role(
     reasoning_previews: &HashMap<String, crate::store::ReasoningPreview>,
 ) -> AgentPanel {
     let mut counts = TaskCounts::default();
+    let mut starts = 0u32;
+    let mut records = 0u32;
     for task in tasks {
         counts.add(task.state);
+        starts += task.attempts;
+        records += task.output_refs.len() as u32;
     }
     let current = tasks
         .iter()
@@ -293,6 +303,8 @@ fn panel_for_role(
         role: role.to_string(),
         state: worker_state(&counts).to_string(),
         counts,
+        starts,
+        records,
         current,
         last_finished,
         assignments: None,

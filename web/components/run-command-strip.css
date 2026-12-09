@@ -11,7 +11,7 @@
 .run-command-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 24px;
+  gap: 6px 22px;
   padding-bottom: 8px;
   font-variant-numeric: tabular-nums;
 }
@@ -21,15 +21,18 @@
 }
 
 .run-budget-bar {
-  height: 5px;
-  border: 1px solid var(--line);
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-tint);
+  border: var(--hairline) solid var(--line-soft);
   overflow: hidden;
 }
 
 .run-budget-bar > span {
   display: block;
   height: 100%;
-  background: var(--ink);
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, var(--fill), var(--accent, var(--focus)));
   transform-origin: left;
 }
 
@@ -38,9 +41,15 @@
 }
 
 .run-budget-bar[data-exhausted="true"] > span {
-  background: repeating-linear-gradient(90deg, var(--ink) 0 5px, transparent 5px 9px);
+  background: repeating-linear-gradient(
+    90deg,
+    var(--fill) 0 6px,
+    transparent 6px 10px
+  );
 }
 
 @media (max-width: 767px) {
-  .run-command-facts { gap: 4px 16px; }
+  .run-command-facts {
+    gap: 4px 14px;
+  }
 }

@@ -153,6 +153,10 @@ export interface AgentPanel {
   role: string;
   state: AgentState;
   counts: TaskCounts;
+  /** Times this role's tasks were started, retries included; only grows. */
+  starts: number;
+  /** Records this role's tasks committed to shared storage; only grows. */
+  records: number;
   current: TaskFacts | null;
   last_finished: TaskFacts | null;
   assignments: Assignment[] | null;

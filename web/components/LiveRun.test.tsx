@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { snapshotFixture } from "@/lib/fixtures";
+import { snapshotFixture, tournamentFixture } from "@/lib/fixtures";
 import { parseRunSnapshot } from "@/lib/parse";
 import { LiveRun } from "./LiveRun";
 
@@ -52,12 +52,81 @@ const initial = parseRunSnapshot(snapshotFixture());
 beforeEach(() => {
   FakeEventSource.instances = [];
   vi.stubGlobal("EventSource", FakeEventSource);
-  // The match log reads its own endpoint; this file is about the snapshot
-  // stream, so it answers with an empty feed.
   vi.stubGlobal(
     "fetch",
-    async (): Promise<Response> =>
-      new Response(
+    async (input: RequestInfo | URL): Promise<Response> => {
+      const url = String(input);
+      if (url.includes("/tournament")) {
+        const fixture = tournamentFixture() as {
+          run_id: string;
+          matches: unknown[];
+        };
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            tournament: {
+              ...fixture,
+              total: fixture.matches.length,
+              offset: 0,
+              limit: 5,
+              through: fixture.matches.length,
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.includes("/decisions")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            ledger: {
+              run_id: "run_0412aa",
+              total: 1,
+              offset: 0,
+              limit: 5,
+              through: null,
+              decisions: [
+                {
+                  id: "dec_01",
+                  actor: "supervisor",
+                  kind: "scheduling",
+                  reason: "Dispatch ranking debate between top two hypotheses.",
+                  referenced: ["item_1", "item_2"],
+                  created_at: "2026-10-04T14:03:00Z",
+                },
+              ],
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.includes("/reasoning")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            task: {
+              id: "task_01",
+              role: "generation",
+              state: "running",
+              strategy: "literature_exploration",
+              iteration: 2,
+              started_at: "2026-10-04T14:03:10Z",
+              finished_at: null,
+            },
+            reasoning: [
+              {
+                started_at: "2026-10-04T14:03:12Z",
+                finished_at: null,
+                model: "openai/gpt-5",
+                content: "Comparing IRE1alpha splicing kinetics across resistant clones.",
+                streaming: true,
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(
         JSON.stringify({
           ok: true,
           candidates: {
@@ -73,202 +142,21 @@ beforeEach(() => {
           status: 200,
           headers: { "content-type": "application/json" },
         },
-      ),
+      );
+    },
   );
 });
 
 afterEach(async () => {
-  // Let the match-log read settle inside act before the tree unmounts, so
-  // its arrival is not reported as an un-acted state update.
   await act(async () => {});
   vi.unstubAllGlobals();
 });
 
 describe("LiveRun", () => {
-  it("groups scientist input, supervisor, workers, tools and shared memory", () => {
-    const snapshot = parseRunSnapshot(snapshotFixture());
-    snapshot.agents = [
-      snapshot.agents[0]!,
-      ...[
-        "generation",
-        "reflection",
-        "ranking",
-        "proximity",
-        "evolution",
-        "meta_review",
-      ].map((role) => ({
-        ...snapshot.agents[1]!,
-        role,
-        state: "idle" as const,
-        current: null,
-        counts: { ...snapshot.agents[1]!.counts, running: 0, pending: 0 },
-      })),
-    ];
-    render(<LiveRun runId={snapshot.run.id} initial={snapshot} />);
-    const system = screen.getByRole("region", { name: "Research system" });
-    expect(
-      within(system).getByRole("region", { name: "Scientist input" }),
-    ).toBeInTheDocument();
-    expect(
-      within(system).getByRole("heading", { name: "Supervisor" }),
-    ).toBeInTheDocument();
-    const pool = within(system).getByRole("region", {
-      name: "Async worker pool",
-    });
-    expect(within(pool).getAllByRole("heading")).toHaveLength(6);
-    expect(
-      within(pool).queryByRole("heading", { name: "Supervisor" }),
-    ).not.toBeInTheDocument();
-    expect(
-      within(system).getByRole("region", { name: "Tools and retrieval" }),
-    ).toBeInTheDocument();
-    expect(
-      within(system).getByRole("region", { name: "Shared context memory" }),
-    ).toHaveTextContent("13");
-    expect(
-      screen.queryByText(/feeds Reflection|feeds Ranking/),
-    ).not.toBeInTheDocument();
-  });
-
-  it("shows the fixed brief and permission facts without fictional integrations", () => {
-    const fixture = snapshotFixture() as {
-      goal: Record<string, unknown>;
-      plan: Record<string, unknown>;
-    };
-    fixture.goal.rubric = {
-      preferences: ["Prefer replication"],
-      attributes: ["Testability"],
-      constraints: ["No animal work"],
-      acceptance: ["Name an endpoint"],
-    };
-    fixture.goal.permissions = {
-      network: true,
-      execute: false,
-      allowed_tools: ["literature.discover"],
-    };
-    fixture.plan.stopping_conditions = ["budget_exhausted"];
-    render(<LiveRun runId="run_0412aa" initial={parseRunSnapshot(fixture)} />);
-    const brief = screen.getByRole("region", { name: "Scientist input" });
-    expect(brief).toHaveTextContent(initial.goal.question);
-    expect(brief).toHaveTextContent("Scientist → supervisor");
-    expect(brief).toHaveTextContent("No animal work");
-    expect(brief).toHaveTextContent("Testability");
-    const tools = screen.getByRole("region", { name: "Tools and retrieval" });
-    expect(tools).toHaveTextContent("Permitted");
-    expect(tools).toHaveTextContent("Not permitted");
-    expect(tools).toHaveTextContent("literature.discover");
-    expect(tools).not.toHaveTextContent(/connected|AlphaFold|Gemini/i);
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-  });
-
-  it("navigates to memory records without fetching or opening them", async () => {
-    const reads = vi.spyOn(globalThis, "fetch");
-    render(<LiveRun runId="run_0412aa" initial={initial} />);
-    const memory = screen.getByRole("region", {
-      name: "Shared context memory",
-    });
-    const candidates = within(memory).getByRole("link", {
-      name: /candidates/i,
-    });
-    expect(candidates).toHaveAttribute("href", "#run-candidates");
-    fireEvent.click(candidates);
-    expect(document.getElementById("run-candidates")).not.toBeNull();
-    expect(
-      screen.getByRole("button", { name: "Open candidates" }),
-    ).toHaveAttribute("aria-expanded", "false");
-    expect(reads).not.toHaveBeenCalled();
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Open candidates" }));
-    });
-    expect(reads).toHaveBeenCalledTimes(1);
-    reads.mockRestore();
-  });
-
-  it("keeps bounded-task workers and retrieval in their recorded groups", () => {
-    const snapshot = parseRunSnapshot(snapshotFixture());
-    snapshot.goal.mode = "task";
-    snapshot.agents.push({ ...snapshot.agents[1]!, role: "search" });
-    render(<LiveRun runId={snapshot.run.id} initial={snapshot} />);
-    const pool = screen.getByRole("region", { name: "Async worker pool" });
-    expect(within(pool).getAllByRole("heading")).toHaveLength(1);
-    expect(
-      within(pool).getByRole("heading", { name: "Generation" }),
-    ).toBeInTheDocument();
-    expect(
-      within(pool).queryByRole("heading", { name: "Search" }),
-    ).not.toBeInTheDocument();
-    const tools = screen.getByRole("region", { name: "Tools and retrieval" });
-    expect(
-      within(tools).getByRole("heading", { name: "Search" }),
-    ).toBeInTheDocument();
-    expect(tools).toHaveTextContent("Supervised resource workers");
-    expect(
-      screen.queryByRole("heading", { name: "Evolution" }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText("Bounded task")).toBeInTheDocument();
-  });
-
-  it.each([0, 1, 2])(
-    "names every shared-memory count correctly for %s records",
-    (count) => {
-      const snapshot = parseRunSnapshot(snapshotFixture());
-      for (const key of [
-        "items",
-        "reviews",
-        "matches",
-        "clusters",
-        "decisions",
-        "sources",
-      ] as const)
-        snapshot.stats[key] = count;
-      render(<LiveRun runId={snapshot.run.id} initial={snapshot} />);
-      const memory = screen.getByRole("region", {
-        name: "Shared context memory",
-      });
-      for (const [singular, plural] of [
-        ["Candidate", "Candidates"],
-        ["Review", "Reviews"],
-        ["Elo match", "Elo matches"],
-        ["Cluster", "Clusters"],
-        ["Decision", "Decisions"],
-        ["Source", "Sources"],
-      ] as const) {
-        expect(
-          within(memory).getByText(count === 1 ? singular : plural),
-        ).toBeInTheDocument();
-      }
-      for (const [singular, plural] of [
-        ["candidate", "candidates"],
-        ["match", "matches"],
-        ["decision", "decisions"],
-      ] as const) {
-        expect(
-          within(memory).getByRole("link", {
-            name: `${count} ${count === 1 ? singular : plural} in shared memory`,
-          }),
-        ).toBeInTheDocument();
-      }
-    },
-  );
-
-  it("puts the top-five result before the topology", () => {
-    render(<LiveRun runId="run_0412aa" initial={initial} />);
-    const overview = screen.getByRole("region", {
-      name: "Top five candidates",
-    });
-    const topology = screen.getByRole("heading", { name: "Supervisor" });
-    expect(
-      overview.compareDocumentPosition(topology) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(overview).toHaveTextContent("1,412");
-    expect(overview).toHaveTextContent("+16");
-  });
-
-  it("renders the header facts and topology from the initial snapshot", async () => {
+  it("renders the streamlined Apple HIG dashboard with interactive arena, top-five overview, and segmented records", async () => {
     render(<LiveRun runId="run_0412aa" initial={initial} />);
 
-    // Header: question, method, round; all real recorded facts.
+    // Sticky header facts
     expect(
       screen.getByRole("heading", {
         level: 1,
@@ -279,24 +167,77 @@ describe("LiveRun", () => {
     expect(screen.getAllByText("round 2 of 4").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
 
-    // Topology: supervisor and generation panels from the snapshot.
+    // Interactive agent arena comes first, with no legacy architecture clutter
+    const stage = screen.getByRole("region", {
+      name: "Interactive research team",
+    });
+    const overview = screen.getByRole("region", {
+      name: "Top five candidates",
+    });
     expect(
-      screen.getByRole("heading", { name: "Supervisor" }),
-    ).toBeInTheDocument();
+      stage.compareDocumentPosition(overview) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(
-      screen.getByRole("heading", { name: "Generation" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("region", { name: "Research system" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Fig\. run/)).not.toBeInTheDocument();
 
-    // Figure stats row shows the aggregate facts.
-    expect(screen.getByText(/13 items, 34 matches/)).toBeInTheDocument();
+    // Glanceable top-five candidates
+    expect(overview).toHaveTextContent("1,412");
+    expect(overview).toHaveTextContent("+16");
 
-    // Record tables are closed by default; opening candidates reveals the
-    // ranked row with its recorded rating.
+    // Segmented control switches cleanly between Matches, Candidates, and Decisions
+    const tablist = screen.getByRole("tablist", { name: "Record views" });
+    const matchesTab = within(tablist).getByRole("tab", { name: /Matches/i });
+    const candidatesTab = within(tablist).getByRole("tab", {
+      name: /Candidates/i,
+    });
+    const decisionsTab = within(tablist).getByRole("tab", {
+      name: /Decisions/i,
+    });
+    expect(matchesTab).toHaveAttribute("aria-selected", "true");
+    expect(candidatesTab).toHaveAttribute("aria-selected", "false");
+    expect(decisionsTab).toHaveAttribute("aria-selected", "false");
+
+    // Open Matches on demand
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Open match log" }));
+    });
+    expect(screen.getByText(/first side won/i)).toBeInTheDocument();
+
+    // Switch to Candidates and open
+    fireEvent.click(candidatesTab);
+    expect(candidatesTab).toHaveAttribute("aria-selected", "true");
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Open candidates" }));
     });
     expect(screen.getByText(/1\. XBP1 splicing escape/)).toBeInTheDocument();
     expect(screen.getByText(/elo 1412, 9 matches/)).toBeInTheDocument();
+
+    // Switch to Decisions and open
+    fireEvent.click(decisionsTab);
+    expect(decisionsTab).toHaveAttribute("aria-selected", "true");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Open decisions" }));
+    });
+    expect(
+      screen.getByText(/Dispatch ranking debate between top two hypotheses/i),
+    ).toBeInTheDocument();
+  });
+
+  it("does not prefetch record tables on mount until explicitly opened", () => {
+    const reads = vi.spyOn(globalThis, "fetch");
+    render(<LiveRun runId="run_0412aa" initial={initial} />);
+    expect(reads).not.toHaveBeenCalled();
+    reads.mockRestore();
+  });
+
+  it("labels bounded-task runs accurately", () => {
+    const snapshot = parseRunSnapshot(snapshotFixture());
+    snapshot.goal.mode = "task";
+    render(<LiveRun runId={snapshot.run.id} initial={snapshot} />);
+    expect(screen.getByText("Bounded task")).toBeInTheDocument();
   });
 
   it("applies streamed snapshots and settles on the end event", async () => {
@@ -414,7 +355,7 @@ describe("LiveRun", () => {
     });
 
     expect(
-      screen.getByRole("heading", { level: 1, name: "Invalid" }),
+      screen.getByRole("heading", { level: 1, name: "Update needed" }),
     ).toBeInTheDocument();
   });
 
@@ -486,8 +427,6 @@ describe("LiveRun queue and provider-wait states", () => {
     const finished = snapshotFixture() as { run: Record<string, unknown> };
     finished.run.state = "completed";
     finished.run.stop_condition = "deliverable_satisfied";
-    // 14:00:05 → 14:04:17 is 252 s on the wall; 100 s of it was a settled
-    // provider wait, so the run researched for 152 s.
     finished.run.started_at = "2026-10-04T14:00:05Z";
     finished.run.paused_secs = 100;
     finished.run.provider_wait = null;
@@ -516,10 +455,6 @@ describe("LiveRun queue and provider-wait states", () => {
 describe("LiveRun while on the queue", () => {
   type RunState = "queued" | "running";
 
-  /**
-   * A run holding a queue place. Durable recovery can put a `running` run
-   * back on the queue, so `queue_position` is what says "waiting".
-   */
   function onQueue(
     position: number,
     providerWaiting: boolean,
@@ -536,34 +471,28 @@ describe("LiveRun while on the queue", () => {
 
   function expectNoVisualization() {
     expect(
-      screen.queryByRole("heading", { name: "Supervisor" }),
+      screen.queryByRole("region", { name: "Interactive research team" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("heading", { name: "Generation" }),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByText(/Fig\. run/)).not.toBeInTheDocument();
-    expect(screen.queryByText("Key")).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("region", { name: "Ranked candidates" }),
+      screen.queryByRole("region", { name: "Top five candidates" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("heading", { name: "Candidates" }),
+      screen.queryByRole("region", { name: "Run records" }),
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/XBP1 splicing escape/)).not.toBeInTheDocument();
   }
 
   async function expectVisualization() {
     expect(
-      screen.getByRole("heading", { name: "Supervisor" }),
+      screen.getByRole("region", { name: "Interactive research team" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Generation" }),
+      screen.getByRole("region", { name: "Top five candidates" }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Fig\. run/)).toBeInTheDocument();
-    expect(screen.getByText("Key")).toBeInTheDocument();
     expect(
-      screen.getByRole("region", { name: "Ranked candidates" }),
+      screen.getByRole("region", { name: "Run records" }),
     ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: /Candidates/i }));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Open candidates" }));
     });

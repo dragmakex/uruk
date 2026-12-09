@@ -11,6 +11,7 @@ import {
   startRun,
   uploadFile,
 } from "@/lib/api";
+import { humanizeFailure, type FriendlyError } from "@/lib/errors";
 import type { RunPreview, StartRunInput, UploadView } from "@/lib/types";
 
 const MAX_GOAL_CHARS = 8000;
@@ -121,9 +122,7 @@ export function RunForm() {
   const [busy, setBusy] = useState<"start" | "preview" | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [preview, setPreview] = useState<RunPreview | null>(null);
-  const [apiError, setApiError] = useState<{ error: string; kind: string } | null>(
-    null,
-  );
+  const [apiError, setApiError] = useState<FriendlyError | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -247,11 +246,7 @@ export function RunForm() {
       const runId = await startRun(input);
       router.push(`/runs/${encodeURIComponent(runId)}`);
     } catch (e) {
-      if (e instanceof ApiFailure) {
-        setApiError({ error: e.message, kind: e.kind });
-      } else {
-        setApiError({ error: "unexpected client error", kind: "client" });
-      }
+      setApiError(humanizeFailure(e));
       setBusy(null);
     }
   }
@@ -266,11 +261,7 @@ export function RunForm() {
     try {
       setPreview(await previewRun(input));
     } catch (e) {
-      if (e instanceof ApiFailure) {
-        setApiError({ error: e.message, kind: e.kind });
-      } else {
-        setApiError({ error: "unexpected client error", kind: "client" });
-      }
+      setApiError(humanizeFailure(e));
     } finally {
       setBusy(null);
     }
@@ -736,11 +727,9 @@ export function RunForm() {
       {apiError !== null && (
         <div className="panel-section" role="alert">
           <p className="field-error">
-            {apiError.kind === "unreachable"
-              ? "The Urukai API is unreachable. Start it with: uruk serve"
-              : apiError.error}
+            <strong>{apiError.title}.</strong> {apiError.message}
           </p>
-          <p className="error-kind">kind: {apiError.kind}</p>
+          {apiError.hint && <p className="micro">{apiError.hint}</p>}
         </div>
       )}
     </form>

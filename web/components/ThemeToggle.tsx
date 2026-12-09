@@ -1,16 +1,13 @@
 "use client";
 
+import { useLayoutEffect, useRef, useState } from "react";
+import { applyThemeWithFeedback } from "@/lib/theme-feedback";
 import { Button } from "./Button";
-import { useLayoutEffect, useState } from "react";
 
 type Theme = "light" | "dark";
 
 const STORAGE_KEY = "uruk-theme";
 
-/**
- * Resolves the theme the same way as the prepaint script in app/layout.tsx:
- * the stored choice when valid, otherwise the system preference. Client-only.
- */
 function resolveTheme(): Theme {
   let stored: string | null = null;
   try {
@@ -27,43 +24,85 @@ function resolveTheme(): Theme {
 }
 
 /**
- * Light/dark switch. The server renders "Dark" as the default action (it
- * cannot know the visitor's choice); the first client render matches it, so
- * hydration is clean, and the layout effect resolves the correct action.
- *
- * The layout effect also re-applies the resolved theme to `<html data-theme>`:
- * in development, Strict Mode remounts reset `<html>` to its JSX attributes,
- * which would silently drop what the prepaint script applied (see the Next.js
- * guide "Preventing Flash", section "Re-applying attributes in development").
+ * Light/dark switch with pure GPU-composited CSS spring icon feedback and
+ * circular View Transition reveal—zero Framer Motion overhead in RootLayout.
  */
 export function ThemeToggle() {
   const [theme, setTheme] = useState<Theme | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
 
   useLayoutEffect(() => {
     const resolved = resolveTheme();
     document.documentElement.dataset.theme = resolved;
-    // Two-pass hydration: the server rendered a placeholder because it cannot
-    // know the stored theme, so adopting the client value needs exactly one
-    // setState after hydration, before paint. A lazy initializer would make
-    // the first client render diverge from the server HTML instead.
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot two-pass hydration update
     setTheme(resolved);
   }, []);
 
   function toggle() {
     const next: Theme = (theme ?? resolveTheme()) === "dark" ? "light" : "dark";
-    document.documentElement.dataset.theme = next;
-    try {
-      localStorage.setItem(STORAGE_KEY, next);
-    } catch {
-      // Private-mode storage failures only lose persistence, not the toggle.
-    }
-    setTheme(next);
+    applyThemeWithFeedback(
+      buttonRef.current,
+      () => {
+        document.documentElement.dataset.theme = next;
+        try {
+          localStorage.setItem(STORAGE_KEY, next);
+        } catch {
+          // Private-mode storage failures only lose persistence, not the toggle.
+        }
+        setTheme(next);
+      },
+      {
+        id: next,
+        label: next === "dark" ? "Dark" : "Light",
+      },
+    );
   }
 
+  const isDark = theme === "dark";
+
   return (
-    <Button variant="outline" size="xs" onClick={toggle}>
-      {theme === "dark" ? "Light" : "Dark"}
+    <Button
+      ref={buttonRef}
+      variant="outline"
+      size="xs"
+      onClick={toggle}
+      className="theme-toggle-btn"
+    >
+      <span
+        key={isDark ? "sun" : "moon"}
+        className="theme-toggle-icon"
+        aria-hidden="true"
+      >
+        {isDark ? (
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41" />
+          </svg>
+        ) : (
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z" />
+          </svg>
+        )}
+      </span>
+      <span>{isDark ? "Light" : "Dark"}</span>
     </Button>
   );
 }

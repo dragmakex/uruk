@@ -496,7 +496,7 @@ describe("RunForm", () => {
     expect(previewRunMock).not.toHaveBeenCalled();
   });
 
-  it("shows the API's stable error body when the start is rejected", async () => {
+  it("shows a human-readable error when the start is rejected without raw kind codes", async () => {
     startRunMock.mockRejectedValue(
       new ApiFailure("the goal is blocked", "permission", 403),
     );
@@ -506,12 +506,29 @@ describe("RunForm", () => {
     await user.type(screen.getByLabelText("Research goal"), "a goal");
     await user.click(screen.getByRole("button", { name: "Start research" }));
 
-    expect(await screen.findByText("the goal is blocked")).toBeInTheDocument();
-    expect(screen.getByText("kind: permission")).toBeInTheDocument();
+    expect(await screen.findByText(/The goal is blocked/i)).toBeInTheDocument();
+    expect(screen.queryByText(/kind:/i)).not.toBeInTheDocument();
     expect(pushMock).not.toHaveBeenCalled();
   });
 
-  it("tells the user to start the API when it is unreachable", async () => {
+  it("hides technical wire jargon like unrecognized error response and kind: unknown", async () => {
+    startRunMock.mockRejectedValue(
+      new ApiFailure("unrecognized error response", "unknown", 502),
+    );
+    const user = userEvent.setup();
+    render(<RunForm />);
+
+    await user.type(screen.getByLabelText("Research goal"), "a goal");
+    await user.click(screen.getByRole("button", { name: "Start research" }));
+
+    expect(
+      await screen.findByText(/couldn't complete your request/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/unrecognized error response/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/kind:/i)).not.toBeInTheDocument();
+  });
+
+  it("shows a friendly connection message when the service is unreachable", async () => {
     startRunMock.mockRejectedValue(
       new ApiFailure("fetch failed", "unreachable", null),
     );
@@ -522,7 +539,7 @@ describe("RunForm", () => {
     await user.click(screen.getByRole("button", { name: "Start research" }));
 
     expect(
-      await screen.findByText(/Start it with: uruk serve/),
+      await screen.findByText(/couldn't reach the research service/i),
     ).toBeInTheDocument();
   });
 });

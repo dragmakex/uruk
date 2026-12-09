@@ -1,8 +1,9 @@
 "use client";
 
 import { Button, ButtonGroup } from "./Button";
-import { useEffect, useRef, useState } from "react";
-import { ApiFailure, stopRun } from "@/lib/api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { stopRun } from "@/lib/api";
+import { humanizeFailure } from "@/lib/errors";
 import {
   elapsedBetween,
   formatClock,
@@ -11,19 +12,21 @@ import {
   queuedNote,
   rankingMethod,
   roundLabel,
-  shortRunId,
   stateLabel,
 } from "@/lib/format";
 import { useRunStream, type StreamStatus } from "@/lib/sse";
 import type { RunSnapshot } from "@/lib/types";
-import { moveSentence } from "@/lib/handoff";
+import { moveSentence, type WorkMove } from "@/lib/handoff";
 import { roleLabel } from "@/lib/roles";
 import { DecisionLedger } from "./DecisionLedger";
 import { RankingList } from "./RankingList";
 import { RankedOverview } from "./RankedOverview";
 import { RunCommandStrip } from "./RunCommandStrip";
-import { ResearchArchitecture } from "./ResearchArchitecture";
+import { ResearcherStage } from "./ResearcherStage";
 import { TournamentFeed } from "./TournamentFeed";
+import "./live-dashboard.css";
+
+type RecordTab = "matches" | "candidates" | "decisions";
 
 function connectionNote(status: StreamStatus): string | null {
   switch (status) {
@@ -70,10 +73,11 @@ function useElapsedSeconds(snapshot: RunSnapshot | null): number | null {
 }
 
 /**
- * The live run view: sticky header with real budget and state facts, the
- * connected agent topology, the line-style legend, and the ranking cards.
- * State arrives as complete snapshots over SSE; this component renders the
- * latest one and never extrapolates.
+ * The streamlined Apple HIG live run view: sticky glass header with real
+ * budget and state facts, the interactive live agent arena with live
+ * agent-to-agent messaging and Apple Messages-style thinking bubbles, the
+ * glanceable top-five ranking overview, and a clean segmented workspace for
+ * Matches, Candidates, and Decisions.
  */
 export function LiveRun({
   runId,
@@ -87,13 +91,12 @@ export function LiveRun({
   const elapsed = useElapsedSeconds(snapshot);
   const [stopping, setStopping] = useState(false);
   const [stopError, setStopError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<RecordTab>("matches");
   const headRef = useRef<HTMLDivElement | null>(null);
   const hasSnapshot = snapshot !== null;
 
-  // The run header is sticky above the record controls, whose `top` offset
-  // is computed from its height. On a phone the question wraps to two lines
-  // and the facts row can wrap again, so a fixed token would leave those
-  // controls misaligned. Measure the header whenever its content reflows.
+  // Measure the sticky header whenever its content reflows so sticky offsets
+  // stay aligned across phone, tablet, desktop, and 4K viewports.
   useEffect(() => {
     const head = headRef.current;
     if (head === null) return;
@@ -108,7 +111,8 @@ export function LiveRun({
     };
     sync();
     if (typeof ResizeObserver === "undefined") {
-      return () => document.documentElement.style.removeProperty("--run-head-height");
+      return () =>
+        document.documentElement.style.removeProperty("--run-head-height");
     }
     const observer = new ResizeObserver(sync);
     observer.observe(head);
@@ -130,6 +134,10 @@ export function LiveRun({
     }
   }, [snapshot]);
 
+  const handleMove = useCallback((move: WorkMove) => {
+    setAnnouncement(moveSentence(move, roleLabel));
+  }, []);
+
   async function onStop() {
     if (!window.confirm("Stop this run? Pending work is cancelled.")) return;
     setStopping(true);
@@ -138,7 +146,7 @@ export function LiveRun({
       await stopRun(runId);
       // The stream reports the cancelled state; nothing else to do here.
     } catch (e) {
-      setStopError(e instanceof ApiFailure ? e.message : "stop request failed");
+      setStopError(humanizeFailure(e).message);
     } finally {
       setStopping(false);
     }
@@ -149,25 +157,19 @@ export function LiveRun({
       <div className="canvas">
         {stream.status === "failed" ? (
           <div className="error-box" role="alert">
-            <h1>Unavailable</h1>
+            <h1>Can&apos;t connect right now</h1>
             <p>
-              The Urukai API did not answer for run {runId}. Check that
-              `uruk serve` is running, then reload.
+              We couldn&apos;t load this research run right now. Make sure the
+              research service is running, then refresh the page.
             </p>
-            <p className="error-kind">Closed</p>
           </div>
         ) : stream.parseErrors > 0 ? (
-          // Frames arrive but fail validation: a frontend/API contract
-          // drift. Say so rather than showing "Connecting" forever.
           <div className="error-box" role="alert">
-            <h1>Invalid</h1>
+            <h1>Update needed</h1>
             <p>
-              The API is answering, but its snapshots do not match what this
-              console expects ({stream.parseErrors} rejected). The frontend
-              and `uruk serve` are probably different versions; rebuild or
-              restart both.
+              This page received an unexpected update from the research service.
+              Please refresh the page or restart the app to get back in sync.
             </p>
-            <p className="error-kind">Mismatched</p>
           </div>
         ) : (
           <div className="empty-state" aria-busy="true">
@@ -181,12 +183,16 @@ export function LiveRun({
 
   const { run, goal, stats, usage } = snapshot;
   const terminal = isTerminal(run.state);
-  // A queue place, not the lifecycle state, says the run is waiting:
-  // durable recovery can put a `running` run back on the queue, and it waits
-  // like any other.
   const onQueue = run.queue_position !== null;
   const note = connectionNote(stream.status);
   const method = rankingMethod(goal.budget.max_debate_turns);
+  const modeLabel = goal.mode === "task" ? "Bounded task" : "Research tournament";
+
+  const tabs: Array<{ id: RecordTab; label: string; count: number }> = [
+    { id: "matches", label: "Matches", count: stats.matches },
+    { id: "candidates", label: "Candidates", count: stats.items },
+    { id: "decisions", label: "Decisions", count: stats.decisions },
+  ];
 
   return (
     <>
@@ -199,13 +205,14 @@ export function LiveRun({
           <span className="micro-ink">
             {roundLabel(run.state, run.iterations, goal.budget.max_iterations)}
           </span>
-          <span className="micro-ink" aria-label="elapsed time">
+          <span className="micro-ink" aria-label="elapsed time" suppressHydrationWarning>
             {elapsed !== null ? formatClock(elapsed) : "--:--"}
           </span>
           {note !== null && <span className="conn-note">{note}</span>}
           {!terminal && (
             <Button
-              variant="outline" size="sm"
+              variant="outline"
+              size="sm"
               onClick={onStop}
               disabled={stopping}
             >
@@ -229,11 +236,18 @@ export function LiveRun({
         )}
 
         {terminal && (
-          <div className="empty-state" style={{ marginBottom: 32, maxWidth: "none" }}>
-            <h2>{stateLabel(run.state).replace(/^./, (letter) => letter.toUpperCase())}</h2>
+          <div
+            className="empty-state"
+            style={{ marginBottom: 28, maxWidth: "none" }}
+          >
+            <h2>
+              {stateLabel(run.state).replace(/^./, (letter) =>
+                letter.toUpperCase(),
+              )}
+            </h2>
             <p>
-              {usage.model_calls} model calls, {usage.tokens.toLocaleString("en-US")}{" "}
-              tokens,{" "}
+              {usage.model_calls} model calls,{" "}
+              {usage.tokens.toLocaleString("en-US")} tokens,{" "}
               {usage.cost_usd !== null
                 ? `$${usage.cost_usd.toFixed(4)}`
                 : "cost unknown"}
@@ -263,7 +277,7 @@ export function LiveRun({
             className="empty-state"
             role="status"
             aria-label="Queued"
-            style={{ marginBottom: 32, maxWidth: "none" }}
+            style={{ marginBottom: 28, maxWidth: "none" }}
           >
             <h2>Queued</h2>
             <p>
@@ -287,66 +301,107 @@ export function LiveRun({
         )}
 
         {/* A run waiting on the queue has no agents, matches, or
-            candidates to show: an empty figure would only suggest activity
-            that is not there. */}
+            candidates to show: an empty arena would imply activity
+            that has not started yet. */}
         {!onQueue && (
-          <>
-            <div id="run-overview"><RankedOverview snapshot={snapshot} /></div>
-            <div className="fig-row">
-              <span className="micro">
-                Fig. run {shortRunId(run.id)}, {roundLabel(run.state, run.iterations, goal.budget.max_iterations)}
-              </span>
-              <span className="micro">
-                {stats.items} items, {stats.matches} matches
-                {stats.leader
-                  ? `, leader elo ${Math.round(stats.leader.rating)}`
-                  : ""}
-              </span>
-            </div>
-
-            <ResearchArchitecture
+          <div className="live-dashboard-stack">
+            {/* 1. Interactive live agent arena with messages & thinking bubbles */}
+            <ResearcherStage
               snapshot={snapshot}
-              onMove={(move) => setAnnouncement(moveSentence(move, roleLabel))}
+              mode="live"
+              onMove={handleMove}
             />
 
-            <section id="run-matches" className="items-section" aria-label="Match log">
-              <div className="items-head">
-                <h2>Match log</h2>
-                <span className="micro">
-                  {stats.matches}{" "}
-                  {stats.matches === 1 ? "match" : "matches"} judged
-                </span>
-              </div>
-              <TournamentFeed key={run.id} runId={run.id} matchCount={stats.matches} />
-            </section>
+            {/* 2. Glanceable top-five leading candidates */}
+            <div id="run-overview">
+              <RankedOverview snapshot={snapshot} />
+            </div>
 
-            <section id="run-candidates" className="items-section" aria-label="Ranked candidates">
-              <div className="items-head">
-                <h2>Candidates</h2>
-                <span className="micro">
-                  {usage.model_calls} of {goal.budget.max_model_calls} model calls
-                  used
-                </span>
-              </div>
-              <RankingList
-                key={runId}
-                runId={runId}
-                itemCount={stats.items}
-                revision={`${run.updated_at}:${snapshot.plan?.revision ?? "none"}:${stats.items}:${stats.matches}:${stats.reviews}:${stats.decisions}`}
-              />
-            </section>
+            {/* 3. Unified Apple HIG segmented workspace for Matches, Candidates & Decisions */}
+            <section
+              id="run-records"
+              className="live-records-shell"
+              aria-label="Run records"
+            >
+              <div className="live-records-head">
+                <div className="live-records-heading">
+                  <h2>Tournament &amp; records</h2>
+                  <span className="live-mode-chip">{modeLabel}</span>
+                </div>
 
-            <section id="run-decisions" className="items-section" aria-label="Decisions">
-              <div className="items-head">
-                <h2>Decisions</h2>
-                <span className="micro">
-                  {stats.decisions}{" "}
-                  {stats.decisions === 1 ? "decision" : "decisions"} on record
-                </span>
+                <div
+                  className="live-segmented"
+                  role="tablist"
+                  aria-label="Record views"
+                >
+                  {tabs.map((tab) => {
+                    const selected = activeTab === tab.id;
+                    return (
+                      <Button
+                        key={tab.id}
+                        id={`tab-${tab.id}`}
+                        role="tab"
+                        variant={selected ? "primary" : "outline"}
+                        size="xs"
+                        className="live-seg-btn"
+                        aria-selected={selected}
+                        aria-controls={`panel-${tab.id}`}
+                        onClick={() => setActiveTab(tab.id)}
+                      >
+                        <span>{tab.label}</span>
+                        <span className="live-seg-count" aria-hidden="true">
+                          {tab.count.toLocaleString("en-US")}
+                        </span>
+                      </Button>
+                    );
+                  })}
+                </div>
               </div>
-              <DecisionLedger key={runId} runId={runId} decisionCount={stats.decisions} />
+
+              <div
+                id="panel-matches"
+                role="tabpanel"
+                aria-labelledby="tab-matches"
+                className="live-records-panel"
+                hidden={activeTab !== "matches"}
+              >
+                <TournamentFeed
+                  key={run.id}
+                  runId={run.id}
+                  matchCount={stats.matches}
+                />
+              </div>
+
+              <div
+                id="panel-candidates"
+                role="tabpanel"
+                aria-labelledby="tab-candidates"
+                className="live-records-panel"
+                hidden={activeTab !== "candidates"}
+              >
+                <RankingList
+                  key={runId}
+                  runId={runId}
+                  itemCount={stats.items}
+                  revision={`${run.updated_at}:${snapshot.plan?.revision ?? "none"}:${stats.items}:${stats.matches}:${stats.reviews}:${stats.decisions}`}
+                />
+              </div>
+
+              <div
+                id="panel-decisions"
+                role="tabpanel"
+                aria-labelledby="tab-decisions"
+                className="live-records-panel"
+                hidden={activeTab !== "decisions"}
+              >
+                <DecisionLedger
+                  key={runId}
+                  runId={runId}
+                  decisionCount={stats.decisions}
+                />
+              </div>
             </section>
-          </>
+          </div>
         )}
       </div>
     </>

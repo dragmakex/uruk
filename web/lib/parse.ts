@@ -282,6 +282,8 @@ function parseAgent(value: unknown, path: string): AgentPanel {
     role: str(r.role, `${path}.role`),
     state: agentState(r.state, `${path}.state`),
     counts: parseCounts(r.counts, `${path}.counts`),
+    starts: num(r.starts, `${path}.starts`),
+    records: num(r.records, `${path}.records`),
     current: parseTaskFacts(r.current, `${path}.current`),
     last_finished: parseTaskFacts(r.last_finished, `${path}.last_finished`),
     assignments: parseAssignments(r.assignments, `${path}.assignments`),

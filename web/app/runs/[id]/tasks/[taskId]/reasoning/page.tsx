@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { ApiDown } from "@/components/ApiDown";
 import { Button } from "@/components/Button";
+import { ThinkingBubbles } from "@/components/ThinkingBubbles";
 import { ApiFailure, fetchTaskReasoning } from "@/lib/api";
-import { formatModelIdentity } from "@/lib/format";
 import { identityCookieHeader } from "@/lib/server-identity";
 
 export const metadata: Metadata = { title: "Agent reasoning trace" };
@@ -90,34 +90,7 @@ export default async function TaskReasoningPage({
           </p>
         </div>
       ) : (
-        <ol className="thinking-chat" aria-label="Agent thinking messages">
-          {detail.reasoning.map((trace, index) => (
-            <li key={`${trace.started_at}-${index}`} className="thinking-message">
-              <div className="thinking-message__avatar" aria-hidden="true">
-                {detail.task.role.slice(0, 1).toUpperCase()}
-              </div>
-              <article className="thinking-message__bubble">
-                <header>
-                  <strong>Thinking {index + 1}</strong>
-                  <span>
-                    {trace.model === null ? "model not reported" : formatModelIdentity(trace.model)}
-                  </span>
-                </header>
-                <pre>{trace.content}</pre>
-                <footer>
-                  <time dateTime={trace.started_at}>{trace.started_at}</time>
-                  {trace.streaming ? (
-                    <span className="thinking-dots" aria-label="Receiving more thinking">
-                      <i />
-                      <i />
-                      <i />
-                    </span>
-                  ) : null}
-                </footer>
-              </article>
-            </li>
-          ))}
-        </ol>
+        <ThinkingBubbles role={detail.task.role} traces={detail.reasoning} />
       )}
     </div>
   );

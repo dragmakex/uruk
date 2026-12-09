@@ -1,0 +1,197 @@
+/* Apple HIG streamlined live run dashboard */
+
+.live-dashboard-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* Remove extra bottom margin inside the unified stack */
+.live-dashboard-stack .researcher-stage--live,
+.live-dashboard-stack .ranked-overview {
+  margin: 0;
+}
+
+/* ── Unified Apple Liquid Glass Records Workspace ────────────── */
+.live-records-shell {
+  padding: 20px 24px 24px;
+  border-radius: var(--radius-lg);
+  border: var(--hairline) solid var(--glass-border);
+  background: var(--surface);
+  box-shadow: var(--glass-shadow);
+}
+
+.live-records-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 20px;
+  flex-wrap: wrap;
+  padding-bottom: 16px;
+  margin-bottom: 18px;
+  border-bottom: var(--hairline) solid var(--line-soft);
+}
+
+.live-records-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.live-records-heading h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 620;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+.live-mode-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  border: var(--hairline) solid var(--line-soft);
+  background: var(--surface-tint);
+  font-size: 11px;
+  font-weight: 560;
+  color: var(--ink-muted);
+  letter-spacing: 0.01em;
+}
+
+/* Apple Segmented Control */
+.live-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-tint);
+  border: var(--hairline) solid var(--line-soft);
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.live-segmented::-webkit-scrollbar {
+  display: none;
+}
+
+.live-segmented .live-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.live-seg-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface);
+  color: var(--ink-muted);
+  border: var(--hairline) solid var(--line-soft);
+}
+
+.live-seg-btn[aria-selected="true"] .live-seg-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: currentColor;
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+.live-records-panel {
+  min-width: 0;
+  animation: glass-panel-in 260ms var(--ease-spring);
+}
+
+.live-records-panel[hidden] {
+  display: none;
+}
+
+@keyframes glass-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Clean up inner record-table shell spacing inside the unified glass container */
+.live-records-panel .record-table-controls {
+  position: static;
+  margin-top: 0;
+}
+
+/* ── Responsive: Tablet & Phone ────────────────────────────── */
+@media (max-width: 767px) {
+  .live-dashboard-stack {
+    gap: 18px;
+  }
+
+  .live-records-shell {
+    padding: 16px;
+    border-radius: var(--radius-md);
+  }
+
+  .live-records-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding-bottom: 14px;
+    margin-bottom: 14px;
+  }
+
+  .live-segmented {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .live-segmented .live-seg-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 420px) {
+  .live-records-shell {
+    padding: 14px 12px;
+  }
+
+  .live-segmented {
+    gap: 3px;
+    padding: 3px;
+  }
+
+  .live-seg-count {
+    min-width: 18px;
+    height: 16px;
+    padding: 0 5px;
+    font-size: 10.5px;
+  }
+}
+
+/* ── Responsive: Large Desktop & 4K TV ─────────────────────── */
+@media (min-width: 2200px) {
+  .live-dashboard-stack {
+    gap: 32px;
+  }
+
+  .live-records-shell {
+    padding: 28px 34px 32px;
+  }
+
+  .live-records-heading h2 {
+    font-size: 20px;
+  }
+}

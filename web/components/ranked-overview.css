@@ -1,13 +1,74 @@
-.ranked-overview { margin: 0 0 32px; padding: 16px 0; border-block: 1px solid var(--ink); }
-.ranked-overview h2 { font-size: 16px; margin: 0 0 6px; }
-.ranked-overview > p { margin: 0 0 16px; }
-.ranked-overview-list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; list-style: none; padding: 0; margin: 0; }
-.ranked-overview-list li { min-width: 0; display: flex; align-items: flex-start; flex-direction: column; gap: 6px; }
-.ranked-overview-list h3 { font-size: 14px; font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; margin: 0; }
+.ranked-overview {
+  margin: 0 0 28px;
+  padding: 20px 24px;
+  border-radius: var(--radius-lg);
+  border: var(--hairline) solid var(--glass-border);
+  background: var(--surface);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+}
+
+.ranked-overview h2 {
+  font-size: 16px;
+  margin: 0 0 4px;
+}
+
+.ranked-overview > p {
+  margin: 0 0 16px;
+}
+
+.ranked-overview-list {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.ranked-overview-list li {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-tint);
+  border: var(--hairline) solid var(--line-soft);
+}
+
+.ranked-overview-list h3 {
+  font-size: 13.5px;
+  font-weight: 550;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
 
 @media (max-width: 767px) {
-  .ranked-overview-list { grid-template-columns: 1fr; gap: 12px; }
-  .ranked-overview-list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; }
-  .ranked-overview-list h3 { grid-column: 1 / -1; grid-row: 2; }
-  .ranked-overview-list .evidence-badge { justify-self: start; }
+  .ranked-overview {
+    padding: 16px;
+  }
+
+  .ranked-overview-list {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .ranked-overview-list li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 6px 12px;
+  }
+
+  .ranked-overview-list h3 {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .ranked-overview-list .evidence-badge {
+    justify-self: start;
+  }
 }

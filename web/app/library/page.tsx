@@ -60,7 +60,7 @@ export default async function LibraryPage({
     const detail =
       e instanceof ApiFailure ? `kind: ${e.kind}` : "unexpected failure";
     return (
-      <div className="canvas">
+      <div className="canvas canvas-narrow">
         <div className="page-head">
           <h1>Library</h1>
         </div>
@@ -70,7 +70,7 @@ export default async function LibraryPage({
   }
 
   return (
-    <div className="canvas">
+    <div className="canvas canvas-narrow">
       <div className="page-head">
         <h1>Library</h1>
         <span className="micro">

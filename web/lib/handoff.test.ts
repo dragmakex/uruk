@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectWorkMoves, moveSentence } from "./handoff";
+import { detectStageEvents, detectWorkMoves, moveSentence } from "./handoff";
 import { parseRunSnapshot } from "./parse";
 import { snapshotFixture } from "./fixtures";
 import type { AgentPanel } from "./types";
@@ -81,5 +81,40 @@ describe("observed worker starts", () => {
         (role) => (role === "reflection" ? "Reflection" : "Supervisor"),
       ),
     ).toBe("Reflection picked up new work: full review.");
+  });
+});
+
+describe("observed stage events", () => {
+  const counted = (role: string, starts: number, records: number): AgentPanel => ({
+    ...panel(role, null),
+    starts,
+    records,
+  });
+
+  it("reports a hand-off and a commit only where a role's counters grew", () => {
+    expect(
+      detectStageEvents(
+        [counted("generation", 2, 3), counted("reflection", 1, 1)],
+        [counted("generation", 3, 5), counted("reflection", 1, 1)],
+      ),
+    ).toEqual([
+      { kind: "store", role: "generation", count: 2 },
+      { kind: "dispatch", role: "generation", count: 1 },
+    ]);
+  });
+
+  it("credits the supervisor's commits but never a hand-off to itself", () => {
+    expect(
+      detectStageEvents([counted("supervisor", 1, 0)], [counted("supervisor", 2, 4)]),
+    ).toEqual([{ kind: "store", role: "supervisor", count: 4 }]);
+  });
+
+  it("draws nothing for task or state changes that moved no counter", () => {
+    expect(
+      detectStageEvents(
+        [counted("ranking", 4, 6)],
+        [{ ...panel("ranking", "k2"), starts: 4, records: 6 }],
+      ),
+    ).toEqual([]);
   });
 });

@@ -12,6 +12,8 @@ use super::{AppState, view};
 use crate::records::RunId;
 use crate::store::Store;
 use axum::extract::State;
+use axum::http::header;
+use axum::response::IntoResponse;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use futures_util::Stream;
 use std::convert::Infallible;
@@ -118,10 +120,17 @@ fn snapshot_stream(
 ///
 /// [`OwnedRun`] 404s unknown and foreign runs up front instead of opening
 /// a dead stream, with the same non-disclosing response for both.
+///
+/// `no-transform` keeps compressing proxies (the `next dev` rewrite among
+/// them) from gzip-buffering the stream, which would hold every frame back
+/// from the browser for as long as the run executes.
 pub async fn run_events(
     State(state): State<AppState>,
     OwnedRun(run_id): OwnedRun,
-) -> ApiResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
+) -> ApiResult<impl IntoResponse> {
     let stream = snapshot_stream(state.store().clone(), run_id, state.config().sse_poll);
-    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))))
+    Ok((
+        [(header::CACHE_CONTROL, "no-cache, no-transform")],
+        Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))),
+    ))
 }

@@ -21,6 +21,8 @@ function panel(overrides: Partial<AgentPanel>): AgentPanel {
       cancelled: 0,
       uncertain: 0,
     },
+    starts: 0,
+    records: 0,
     current: null,
     last_finished: null,
     assignments: null,

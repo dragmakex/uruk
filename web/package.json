@@ -19,6 +19,7 @@
     "unrs-resolver"
   ],
   "dependencies": {
+    "framer-motion": "^15.0.2",
     "next": "16.3.8",
     "react": "19.3.0",
     "react-dom": "19.3.0",

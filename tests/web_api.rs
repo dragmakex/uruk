@@ -168,10 +168,9 @@ async fn run_snapshot_reports_goal_plan_agents_and_budget_facts() {
     assert_eq!(snap["stats"]["leader"], serde_json::Value::Null);
 }
 
-#[tokio::test]
-async fn task_reasoning_returns_the_owned_tasks_provider_trace() {
-    let (app, fixture) = seeded_app(Mode::Campaign).await;
-    let task = Task {
+/// A pending Generation task on the fixture run, ready to enqueue.
+fn pending_generation_task(fixture: &common::Fixture) -> Task {
+    Task {
         id: TaskId::new(),
         schema_version: SCHEMA_VERSION,
         run_id: fixture.run_id.clone(),
@@ -203,7 +202,45 @@ async fn task_reasoning_returns_the_owned_tasks_provider_trace() {
         created_at: OffsetDateTime::now_utc(),
         started_at: None,
         finished_at: None,
-    };
+    }
+}
+
+#[tokio::test]
+async fn run_snapshot_counts_each_roles_starts_and_committed_records() {
+    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let task = pending_generation_task(&fixture);
+    fixture.store.enqueue_task(&task, None).await.unwrap();
+    assert!(fixture.store.claim_task(&task.id).await.unwrap());
+    fixture
+        .store
+        .complete_task(
+            &task.id,
+            TaskState::Completed,
+            vec!["item_a".into(), "review_b".into()],
+            CostActual::default(),
+            None,
+        )
+        .await
+        .unwrap();
+
+    let uri = format!("/api/runs/{}", fixture.run_id);
+    let body = body_json(app.oneshot(get(&uri)).await.unwrap()).await;
+    let agents = body["snapshot"]["agents"].as_array().expect("agents");
+    let generation = agents
+        .iter()
+        .find(|agent| agent["role"] == "generation")
+        .expect("generation panel");
+    assert_eq!(generation["starts"], 1);
+    assert_eq!(generation["records"], 2);
+    let supervisor = &agents[0];
+    assert_eq!(supervisor["starts"], 0);
+    assert_eq!(supervisor["records"], 0);
+}
+
+#[tokio::test]
+async fn task_reasoning_returns_the_owned_tasks_provider_trace() {
+    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let task = pending_generation_task(&fixture);
     fixture.store.enqueue_task(&task, None).await.unwrap();
     let response = serde_json::json!({
         "content": {
@@ -633,6 +670,11 @@ async fn sse_emits_an_initial_snapshot_event_immediately() {
     assert_eq!(
         response.headers()[header::CONTENT_TYPE],
         "text/event-stream"
+    );
+    // Compressing proxies would buffer the stream instead of relaying it.
+    assert_eq!(
+        response.headers()[header::CACHE_CONTROL],
+        "no-cache, no-transform"
     );
 
     let mut body = response.into_body().into_data_stream();

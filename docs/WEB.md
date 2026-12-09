@@ -277,9 +277,18 @@ new access. The UI does not claim live chat, AlphaFold, external wet-lab executi
 or integrations that the run has not recorded.
 
 Supervisor-to-worker connections describe allocation, not a mandatory pipeline.
-An observed worker start can animate a dot; coincident task changes never prove
-that one worker passed work to another. The first snapshot animates no arrival,
-and reduced-motion settings suppress the dots. Shared-memory counts come from
+Each agent panel carries two counters that only grow: `starts` (times the role's
+tasks were claimed, retries included) and `records` (records its tasks committed
+to shared storage). Messages and commits are drawn only for a rise between two
+snapshots: a `starts` rise sends a signal along the supervisor's tether to that
+worker, a `records` rise lifts a `+N` from that agent (and, on the run page,
+into the shared-memory counter). Coincident task changes never prove that one
+worker passed work to another, so no worker-to-worker traffic is drawn. On the
+run page agents otherwise only blink and breathe. The first snapshot animates
+nothing, and reduced-motion settings suppress the travelling signals. The
+landing page follows this browser's newest running run the same way and has no
+shared-memory counter; there the agents also gesture and glance at one another
+on their own, without drawing any message. Shared-memory counts come from
 the existing bounded snapshot: navigating to Candidates, Match log or Decisions
 scrolls to that panel without opening or fetching it. The source-library link
 explicitly opens the library across the browser's runs.

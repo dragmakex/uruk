@@ -48,6 +48,8 @@ export function snapshotFixture(): unknown {
           cancelled: 0,
           uncertain: 0,
         },
+        starts: 2,
+        records: 2,
         current: null,
         last_finished: null,
         assignments: [
@@ -66,6 +68,8 @@ export function snapshotFixture(): unknown {
           cancelled: 0,
           uncertain: 0,
         },
+        starts: 5,
+        records: 9,
         current: {
           id: "task-generation-literature",
           reasoning_preview: "Inspect the strongest sources before comparing the hypotheses.",
