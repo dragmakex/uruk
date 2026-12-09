@@ -7,13 +7,13 @@ import { RunCommandStrip } from "./RunCommandStrip";
 function snapshot() { return parseRunSnapshot(snapshotFixture()); }
 
 describe("RunCommandStrip", () => {
-  it("shows recorded usage, counts, leader and unknown cost without estimating", () => {
+  it("shows recorded usage, counts and leader while omitting unknown cost", () => {
     render(<RunCommandStrip snapshot={snapshot()} />);
     expect(screen.getByText("12 / 200 calls")).toBeInTheDocument();
     expect(screen.getByText("13 items")).toBeInTheDocument();
     expect(screen.getByText("34 matches")).toBeInTheDocument();
     expect(screen.getByText("Leader Elo 1,412")).toBeInTheDocument();
-    expect(screen.getByText("Cost unknown")).toBeInTheDocument();
+    expect(screen.queryByText(/cost/i)).not.toBeInTheDocument();
     const bar = screen.getByRole("progressbar", { name: "Model-call budget" });
     expect(bar).toHaveAttribute("aria-valuenow", "12");
     expect(bar).toHaveAttribute("aria-valuemax", "200");

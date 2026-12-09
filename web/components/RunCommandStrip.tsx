@@ -14,7 +14,7 @@ export function RunCommandStrip({ snapshot }: { snapshot: RunSnapshot }) {
       ? "Queued — waiting for a slot"
       : stateLabel(run.state).replace(/^./, (letter) => letter.toUpperCase());
   const cost = usage.cost_usd === null
-    ? "Cost unknown"
+    ? null
     : `$${usage.cost_usd.toFixed(4)}${usage.cost_partially_unknown ? " + unknown" : ""}`;
 
   return (
@@ -27,7 +27,7 @@ export function RunCommandStrip({ snapshot }: { snapshot: RunSnapshot }) {
         <span title={stats.leader?.title}>
           {stats.leader === null ? "Leader unrated" : `Leader Elo ${Math.round(stats.leader.rating).toLocaleString("en-US")}`}
         </span>
-        <span>{cost}</span>
+        {cost !== null && <span>{cost}</span>}
       </div>
       <div
         className="run-budget-bar"

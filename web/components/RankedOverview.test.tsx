@@ -21,6 +21,35 @@ describe("RankedOverview", () => {
     expect(screen.queryByText("supported / evidence-backed")).not.toBeInTheDocument();
   });
 
+  it("separates candidates into named cards with rating and comparison facts", () => {
+    const snapshot = parseRunSnapshot(snapshotFixture());
+    const first = snapshot.items[0]!;
+    snapshot.items = [
+      { ...first, title: "Alpha mechanism" },
+      {
+        ...first,
+        id: "item-beta",
+        title: "Beta mechanism",
+        rating: null,
+        matches_played: 1,
+        review_count: 0,
+      },
+    ];
+
+    render(<RankedOverview snapshot={snapshot} />);
+
+    const cards = within(screen.getByRole("list")).getAllByRole("article");
+    expect(cards).toHaveLength(2);
+    expect(cards[0]).toHaveAccessibleName("Alpha mechanism");
+    expect(cards[0]!.closest("li")).toHaveClass("candidate-card");
+    expect(within(cards[0]!).getByText("Leader")).toBeInTheDocument();
+    expect(within(cards[0]!).getByText("Elo 1,412")).toBeInTheDocument();
+    expect(within(cards[0]!).getByText("9 matches · 3 reviews")).toBeInTheDocument();
+    expect(cards[1]).toHaveAccessibleName("Beta mechanism");
+    expect(within(cards[1]!).getByText("Unrated")).toBeInTheDocument();
+    expect(within(cards[1]!).getByText("1 match · 0 reviews")).toBeInTheDocument();
+  });
+
   it("keeps a real zero distinct from an unknown baseline and marks stale ratings", () => {
     const snapshot = parseRunSnapshot(snapshotFixture());
     snapshot.ranking_baseline!.ratings.item_h7 = 1412.2;
