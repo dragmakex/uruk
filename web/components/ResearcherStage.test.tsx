@@ -16,6 +16,7 @@ import {
 } from "./ResearcherStage";
 
 import { ThemeToggle } from "./ThemeToggle";
+import { ROLES, ROLE_ORDER } from "@/lib/roles";
 
 beforeEach(() => {
   localStorage.clear();
@@ -100,6 +101,25 @@ describe("ResearcherStage", () => {
     expect(
       screen.getByText(/Pairwise comparisons, scientific debate and Elo ranking/i),
     ).toBeInTheDocument();
+  });
+
+  it.each(ROLE_ORDER)("keeps the %s description as one text line", async (role) => {
+    const user = userEvent.setup();
+    const { unmount } = render(<ResearcherStage mode="hero" />);
+    await user.click(
+      screen.getByRole("button", {
+        name: role === "supervisor"
+          ? "Focus Supervisor"
+          : `Inspect ${ROLES[role]!.label}`,
+      }),
+    );
+    await waitFor(() => {
+      const description = document.querySelector<HTMLElement>(".stage-response-text");
+      expect(description?.textContent).toBe(ROLES[role]!.description);
+      expect(description!.querySelector("br")).toBeNull();
+      expect(document.querySelectorAll(".stage-response-text")).toHaveLength(1);
+    });
+    unmount();
   });
 
   it("opens the selected agent's reasoning in a drawer and closes it again", async () => {
