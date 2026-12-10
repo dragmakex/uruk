@@ -122,10 +122,7 @@ impl Store {
     /// The cost does not grow with the run's history: the counts are one
     /// covering-index scan, the running tasks are bounded by the worker
     /// limit, and each role's latest finished task is one index seek.
-    pub async fn role_task_facts(
-        &self,
-        run_id: &RunId,
-    ) -> Result<BTreeMap<String, RoleTaskFacts>> {
+    pub async fn role_task_facts(&self, run_id: &RunId) -> Result<BTreeMap<String, RoleTaskFacts>> {
         // One read transaction, so the counts and the displayed tasks
         // describe the same instant.
         let mut tx = self.pool().begin().await?;
@@ -145,7 +142,9 @@ impl Store {
             let state = TaskState::parse(&state)
                 .ok_or_else(|| Error::validation(format!("unknown task state {state:?}")))?;
             let facts = roles.entry(row.get("role")).or_default();
-            facts.states.push((state, row.get::<i64, _>("tasks") as u32));
+            facts
+                .states
+                .push((state, row.get::<i64, _>("tasks") as u32));
             facts.starts += row.get::<i64, _>("starts") as u32;
             facts.records += row.get::<i64, _>("records") as u32;
         }

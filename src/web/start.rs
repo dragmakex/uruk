@@ -1,7 +1,7 @@
 //! Starting a run over the API: validation, record creation, and dispatch.
 //!
 //! The creation path supports everything an anonymous browser can be
-//! answerable for: mode, profile, deliverables, the
+//! answerable for: profile, deliverables, the
 //! rubric, budgets, URL inputs, owner-bound uploads, network retrieval,
 //! and opt-in literature search. Local subprocess execution and arbitrary
 //! tool names remain unavailable because the web surface has no
@@ -23,9 +23,6 @@ use time::OffsetDateTime;
 pub struct StartRunRequest {
     /// The research question: what would count as an answer.
     pub goal: String,
-    /// `task` (default) or `campaign`.
-    #[serde(default)]
-    pub mode: Option<String>,
     /// `simple` (default) or `tournament`: how hard Ranking argues. Both
     /// keep Elo; `simple` caps comparison debates at a single turn,
     /// `tournament` allows multi-turn scientific debate.
@@ -76,17 +73,12 @@ pub struct StartRunRequest {
     /// `crossref`, `arxiv`). Requires `search`.
     #[serde(default)]
     pub search_connectors: Option<Vec<String>>,
-    /// Validate, plan, and preview without creating or dispatching
-    /// anything.
-    #[serde(default)]
-    pub dry_run: bool,
 }
 
 /// A validated, normalized start request.
 #[derive(Debug)]
 pub struct ValidatedStart {
     pub question: String,
-    pub mode: Mode,
     pub profile: Option<String>,
     pub debate_turns: u32,
     pub deliverables: Vec<String>,
@@ -102,7 +94,6 @@ pub struct ValidatedStart {
     /// `search:*` allowlist entries; empty means search was not opted
     /// into.
     pub connector_tools: Vec<String>,
-    pub dry_run: bool,
 }
 
 const MAX_GOAL_CHARS: usize = 8_000;
@@ -281,16 +272,6 @@ pub fn validate(req: StartRunRequest) -> Result<ValidatedStart> {
         )));
     }
 
-    let mode = match req.mode.as_deref() {
-        None | Some("task") => Mode::Task,
-        Some("campaign") => Mode::Campaign,
-        Some(other) => {
-            return Err(Error::validation(format!(
-                "mode must be \"task\" or \"campaign\", got {other:?}"
-            )));
-        }
-    };
-
     let profile = match req.profile.as_deref().map(str::trim) {
         None | Some("") => None,
         Some(p) if p.chars().count() > MAX_PROFILE_CHARS => {
@@ -325,7 +306,6 @@ pub fn validate(req: StartRunRequest) -> Result<ValidatedStart> {
 
     Ok(ValidatedStart {
         question,
-        mode,
         profile,
         debate_turns,
         deliverables: clean_list("deliverables", req.deliverables)?,
@@ -349,7 +329,6 @@ pub fn validate(req: StartRunRequest) -> Result<ValidatedStart> {
         upload_ids: clean_upload_ids(req.upload_ids)?,
         allow_network: req.allow_network,
         connector_tools: connector_tools(req.allow_network, req.search, req.search_connectors)?,
-        dry_run: req.dry_run,
     })
 }
 
@@ -430,7 +409,6 @@ fn build_goal(
         run_id: run_id.clone(),
         revision: 0,
         question: v.question.clone(),
-        mode: v.mode,
         deliverables: if v.deliverables.is_empty() {
             vec!["research report".to_string()]
         } else {
@@ -461,43 +439,6 @@ fn build_goal(
     }
 }
 
-/// Preview a start without persisting anything: resolve the inputs and return the plan
-/// the Supervisor would run. `uruk run --dry-run` persists its planned
-/// run for a later `uruk resume`; the web cannot, because the serve
-/// process enqueues and executes every persisted nonterminal run, so the
-/// web dry run is a pure preview instead.
-pub async fn preview(
-    state: &AppState,
-    v: ValidatedStart,
-    owner: &OwnerDigest,
-) -> Result<serde_json::Value> {
-    let inputs = resolve_inputs(state.store(), &v, owner).await?;
-    let goal = build_goal(&v, &RunId::new(), &GoalId::new(), &inputs);
-
-    let plan = supervisor::build_plan(&goal, 0);
-    Ok(serde_json::json!({
-        "ok": true,
-        "dry_run": true,
-        "plan": {
-            "roles": plan.roles,
-            "methods": plan.methods,
-            "rationale": plan.rationale,
-        },
-        "inputs": goal.inputs.iter().map(|i| i.locator.clone()).collect::<Vec<_>>(),
-        "permissions": {
-            "network": goal.permissions.network,
-            "execute": goal.permissions.execute,
-            "allowed_tools": goal.permissions.allowed_tools,
-        },
-        "budget": {
-            "max_model_calls": goal.budget.max_model_calls,
-            "max_iterations": goal.budget.max_iterations,
-            "max_debate_turns": goal.budget.max_debate_turns,
-            "max_acquisitions": goal.budget.max_acquisitions,
-        },
-    }))
-}
-
 /// Persist the run on the durable queue, ingest its inputs, and plan it;
 /// the dispatcher executes it
 /// when it reaches the head. The run, its goal, its owner binding, and
@@ -508,11 +449,6 @@ pub async fn preview(
 /// run becomes executable only once it is fully prepared; a run whose
 /// request dies first is abandoned by the dispatcher, never executed.
 pub async fn start_run(state: &AppState, v: ValidatedStart, owner: &OwnerDigest) -> Result<RunId> {
-    if v.dry_run {
-        return Err(Error::validation(
-            "a dry run must use preview; it cannot be dispatched",
-        ));
-    }
     let store = state.store();
     let inputs = resolve_inputs(store, &v, owner).await?;
 
@@ -631,7 +567,6 @@ mod tests {
     fn request(goal: &str) -> StartRunRequest {
         StartRunRequest {
             goal: goal.into(),
-            mode: None,
             ranking: None,
             profile: None,
             deliverables: vec![],
@@ -647,7 +582,6 @@ mod tests {
             allow_network: false,
             search: false,
             search_connectors: None,
-            dry_run: false,
         }
     }
 
@@ -656,52 +590,15 @@ mod tests {
         assert!(validate(request("   \n\t ")).is_err());
     }
 
-    /// The route layer diverts `dry_run` to [`preview`], so this guard is
-    /// defense in depth: any future caller of [`start_run`] must get a
-    /// refusal, never a dispatched run, from a dry-run request.
-    #[tokio::test]
-    async fn start_run_refuses_a_dry_run_and_persists_nothing() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let store = Store::open(dir.path().join(".uruk/state.sqlite"))
-            .await
-            .expect("open store");
-        let state = AppState::new(
-            store,
-            std::sync::Arc::new(crate::provider::MockProvider::new()),
-            crate::web::WebConfig::default(),
-        );
-        let v = validate(StartRunRequest {
-            dry_run: true,
-            ..request("q")
-        })
-        .expect("valid");
-        let owner = OwnerDigest::from_token("browser-token");
-
-        let err = start_run(&state, v, &owner).await.expect_err("refused");
-
-        assert!(matches!(err, Error::Validation(_)), "got {err:?}");
-        assert!(
-            state
-                .store()
-                .list_run_overviews()
-                .await
-                .expect("list runs")
-                .is_empty(),
-            "a refused dry run must not leave a run behind"
-        );
-    }
-
     #[test]
     fn omitted_fields_get_the_documented_defaults() {
         let v = validate(request("why do the measurements disagree")).expect("valid");
-        assert_eq!(v.mode, Mode::Task);
         assert_eq!(v.max_model_calls, 200);
         assert_eq!(v.max_iterations, 10);
         assert_eq!(v.max_acquisitions, 8);
         assert_eq!(v.profile, None);
         assert!(!v.allow_network);
         assert!(v.connector_tools.is_empty());
-        assert!(!v.dry_run);
     }
 
     #[test]
@@ -764,14 +661,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_mode_and_ranking_are_validation_errors() {
-        assert!(matches!(
-            validate(StartRunRequest {
-                mode: Some("swarm".into()),
-                ..request("q")
-            }),
-            Err(Error::Validation(_))
-        ));
+    fn an_unknown_ranking_is_a_validation_error() {
         assert!(matches!(
             validate(StartRunRequest {
                 ranking: Some("elaborate".into()),

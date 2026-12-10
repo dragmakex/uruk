@@ -15,7 +15,7 @@ use uruk::{
 };
 
 async fn fixture() -> (Router, common::Fixture) {
-    let f = common::fixture_owned(Mode::Campaign, MockProvider::new(), common::BROWSER_TOKEN).await;
+    let f = common::fixture_owned(MockProvider::new(), common::BROWSER_TOKEN).await;
     let mut items = Vec::new();
     for n in 0..7 {
         let item = common::seed_item(&f, &format!("Candidate {n}")).await;

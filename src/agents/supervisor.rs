@@ -116,88 +116,50 @@ impl WorkItem {
 /// generating indefinitely. A Urukai configuration choice, not a paper value.
 pub const MAX_CANDIDATES: usize = 12;
 
-/// Agent-generated candidates a bounded task may produce (SPEC §6: task mode
-/// uses only the necessary roles).
-pub const TASK_CANDIDATE_CAP: usize = 3;
-
 /// How often the same work may fail before it is no longer re-proposed.
 const MAX_FAILURES_PER_WORK: usize = 2;
 
 /// Build the initial plan for a goal (SPEC §4.1).
 ///
 /// The plan is deterministic policy, not a model call: a run must be able to
-/// produce and export one without a provider (SPEC §9.1). Role selection is
-/// inferred from the goal text and recorded as an explicit assumption in the
-/// plan rationale.
+/// produce and export one without a provider (SPEC §9.1). Every run is a
+/// campaign over the full role set.
 pub fn build_plan(goal: &Goal, revision: u32) -> Plan {
-    let mut roles = Vec::new();
-    let mut methods = Vec::new();
-    let mut priorities = Vec::new();
-    let mut inferred: Vec<String> = Vec::new();
+    let roles = [
+        Role::Generation,
+        Role::Reflection,
+        Role::Ranking,
+        Role::Evolution,
+        Role::Proximity,
+        Role::MetaReview,
+    ]
+    .iter()
+    .map(|role| role.as_str().to_string())
+    .collect();
+    let methods = [
+        "grounded generation and simulated scientific debate",
+        "multi-strategy review",
+        "evidence-aware pairwise comparison and debate",
+        "immutable evolution with linked children",
+        "proximity clustering and duplicate detection",
+        "meta-review feedback and research overview into later generation",
+    ]
+    .map(String::from)
+    .to_vec();
+    let priorities = [
+        "review unreviewed candidates before ranking them",
+        "refresh comparisons invalidated by new evidence",
+        "preserve exploration capacity for new directions",
+    ]
+    .map(String::from)
+    .to_vec();
 
-    match goal.mode {
-        Mode::Task => {
-            // Task mode uses only the necessary roles: no discovery loop is
-            // inserted merely to exercise all of them (SPEC §6). Intent is
-            // matched as a group of synonyms at word starts, honouring
-            // negation and explicit exclusions.
-            let critique = intent(goal, &["review", "critique", "assess"]);
-            let hypotheses = intent(goal, &["hypothes", "explanation", "propose", "generate"]);
-
-            if let Some(word) = &hypotheses {
-                roles.push(Role::Generation.as_str().to_string());
-                methods.push("grounded hypothesis generation".to_string());
-                inferred.push(format!("'{word}' → Generation"));
-            }
-            if critique.is_some() || hypotheses.is_some() {
-                roles.push(Role::Reflection.as_str().to_string());
-                methods.push("source-grounded review".to_string());
-                if let Some(word) = &critique {
-                    inferred.push(format!("'{word}' → Reflection"));
-                }
-            }
-            roles.push(Role::MetaReview.as_str().to_string());
-            methods.push("evidence-grounded synthesis of the requested deliverable".to_string());
-
-            priorities.push("complete the requested deliverable".to_string());
-            priorities.push("report limitations and unavailable information".to_string());
-        }
-        Mode::Campaign => {
-            for role in [
-                Role::Generation,
-                Role::Reflection,
-                Role::Ranking,
-                Role::Evolution,
-                Role::Proximity,
-                Role::MetaReview,
-            ] {
-                roles.push(role.as_str().to_string());
-            }
-            methods.extend([
-                "grounded generation and simulated scientific debate".to_string(),
-                "multi-strategy review".to_string(),
-                "evidence-aware pairwise comparison and debate".to_string(),
-                "immutable evolution with linked children".to_string(),
-                "proximity clustering and duplicate detection".to_string(),
-                "meta-review feedback and research overview into later generation".to_string(),
-            ]);
-            priorities.extend([
-                "review unreviewed candidates before ranking them".to_string(),
-                "refresh comparisons invalidated by new evidence".to_string(),
-                "preserve exploration capacity for new directions".to_string(),
-            ]);
-        }
-    }
-
-    let mut stopping = vec![
-        StopCondition::DeliverableSatisfied,
+    let stopping = vec![
+        StopCondition::RoundsCompleted,
         StopCondition::BudgetExhausted,
         StopCondition::WorkExhausted,
         StopCondition::Cancelled,
     ];
-    if goal.mode == Mode::Campaign {
-        stopping.insert(1, StopCondition::RoundsCompleted);
-    }
 
     let outputs = if goal.deliverables.is_empty() {
         vec!["REPORT.md".to_string()]
@@ -205,19 +167,8 @@ pub fn build_plan(goal: &Goal, revision: u32) -> Plan {
         goal.deliverables.clone()
     };
 
-    let rationale = match goal.mode {
-        Mode::Task if inferred.is_empty() => "task mode: no generation or review was asked for, \
-             so only the requested deliverable is produced (assumption recorded, not asked)"
-            .to_string(),
-        Mode::Task => format!(
-            "task mode: roles inferred from the goal text ({}); no discovery loop inserted \
-             merely to exercise unused roles (assumption recorded, not asked)",
-            inferred.join(", ")
-        ),
-        Mode::Campaign => "campaign mode: the full feedback system, selected from research \
-             state each iteration"
-            .to_string(),
-    };
+    let rationale =
+        "the full feedback system, selected from research state each iteration".to_string();
 
     Plan {
         id: PlanId::new(),
@@ -234,78 +185,6 @@ pub fn build_plan(goal: &Goal, revision: u32) -> Plan {
         rationale,
         created_at: OffsetDateTime::now_utc(),
     }
-}
-
-/// Whether the goal asks for an activity, returning the word that triggered
-/// it. An explicit exclusion or a negated mention of any synonym suppresses
-/// the whole group, so "no new hypotheses" is not reintroduced by "propose".
-fn intent(goal: &Goal, needles: &[&str]) -> Option<String> {
-    let excluded = |needle: &str| {
-        goal.exclusions
-            .iter()
-            .any(|e| !word_starts(&e.to_ascii_lowercase(), needle).is_empty())
-    };
-    if needles.iter().any(|n| excluded(n)) {
-        return None;
-    }
-
-    let texts: Vec<String> = std::iter::once(goal.question.to_ascii_lowercase())
-        .chain(goal.deliverables.iter().map(|d| d.to_ascii_lowercase()))
-        .collect();
-
-    let mut asked = None;
-    for needle in needles {
-        for text in &texts {
-            for index in word_starts(text, needle) {
-                if is_negated(text, index) {
-                    return None;
-                }
-                asked.get_or_insert_with(|| (*needle).to_string());
-            }
-        }
-    }
-    asked
-}
-
-/// Byte offsets where `needle` occurs at the start of a word.
-fn word_starts(text: &str, needle: &str) -> Vec<usize> {
-    text.match_indices(needle)
-        .filter(|(i, _)| {
-            *i == 0
-                || !text[..*i]
-                    .chars()
-                    .next_back()
-                    .is_some_and(|c| c.is_alphanumeric())
-        })
-        .map(|(i, _)| i)
-        .collect()
-}
-
-/// Whether the mention at `index` falls under a negation.
-///
-/// Scans the clause before the match, since "do not generate new hypotheses"
-/// and "without generating hypotheses" both exclude the work.
-fn is_negated(text: &str, index: usize) -> bool {
-    let clause_start = text[..index]
-        .rfind(['.', ';', '\n'])
-        .map(|i| i + 1)
-        .unwrap_or(0);
-    let before = &text[clause_start..index];
-
-    const NEGATIONS: &[&str] = &[
-        "do not",
-        "don't",
-        "without",
-        "no new",
-        "not to",
-        "avoid",
-        "never",
-        "rather than",
-        "instead of",
-        "except",
-        "excluding",
-    ];
-    NEGATIONS.iter().any(|n| !word_starts(before, n).is_empty())
 }
 
 /// What has already been scheduled, so the same work is not proposed twice
@@ -352,23 +231,6 @@ impl Ledger<'_> {
             .count();
         failures < MAX_FAILURES_PER_WORK
     }
-
-    fn deliverable_done(&self) -> bool {
-        self.tasks.iter().any(|t| {
-            t.role == Role::MetaReview
-                && t.strategy == "deliverable"
-                && matches!(
-                    t.state,
-                    TaskState::Completed | TaskState::Pending | TaskState::Running
-                )
-        })
-    }
-
-    fn has_unfinished_supporting_work(&self) -> bool {
-        self.tasks
-            .iter()
-            .any(|t| t.role != Role::MetaReview && !t.state.is_terminal())
-    }
 }
 
 /// The final deliverable (SPEC §6: final Meta-review runs only if permitted
@@ -403,9 +265,7 @@ pub async fn select_work(
 ) -> Result<Vec<WorkItem>> {
     weights.validate()?;
 
-    // Only roles the plan selected may be scheduled. A task-mode plan that
-    // asked for review and synthesis must not acquire a discovery loop
-    // merely because the machinery exists (SPEC §6).
+    // Only roles the plan selected may be scheduled.
     let enabled = |role: Role| plan.roles.iter().any(|r| r == role.as_str());
 
     let items = store.list_items(run_id).await?;
@@ -784,11 +644,7 @@ pub async fn select_work(
             .iter()
             .filter(|i| matches!(&i.author, Author::Agent { role, .. } if role == Role::Generation.as_str()))
             .count();
-        let cap = match goal.mode {
-            Mode::Task => TASK_CANDIDATE_CAP,
-            Mode::Campaign => MAX_CANDIDATES,
-        };
-        if agent_generated < cap && items.len() < MAX_CANDIDATES {
+        if agent_generated < MAX_CANDIDATES && items.len() < MAX_CANDIDATES {
             let strategy = if all_reviews.len() >= 2 && iteration % 2 == 1 {
                 "debate"
             } else {
@@ -853,8 +709,8 @@ pub async fn select_work(
         }
     }
 
-    // --- Meta-review: feedback and overview as reviews accumulate (campaign) ---
-    if enabled(Role::MetaReview) && goal.mode == Mode::Campaign {
+    // --- Meta-review: feedback and overview as reviews accumulate ---
+    if enabled(Role::MetaReview) {
         let feedback_revision = store.next_feedback_revision(run_id).await?;
         if all_reviews.len() >= 2
             && (feedback_revision as usize) <= all_reviews.len() / 2
@@ -885,20 +741,6 @@ pub async fn select_work(
         }
     }
 
-    // --- Task mode: the deliverable, once nothing else remains ---
-    // Like any other work, a failed deliverable is re-proposed a bounded
-    // number of times; a provider outage must not keep proposing it every
-    // round for as long as the run has budget.
-    if goal.mode == Mode::Task
-        && enabled(Role::MetaReview)
-        && !ledger.deliverable_done()
-        && ledger.allows(Role::MetaReview, "deliverable", &[])
-        && work.is_empty()
-        && !ledger.has_unfinished_supporting_work()
-    {
-        work.push(deliverable_work(goal, weights));
-    }
-
     work.sort_by(|a, b| b.priority.total_cmp(&a.priority));
     work.truncate(limit);
     Ok(work)
@@ -912,7 +754,7 @@ pub async fn should_stop(
     usage: &BudgetUsage,
     iterations: u32,
 ) -> Result<Option<StopCondition>> {
-    if goal.mode == Mode::Campaign && iterations >= goal.budget.max_iterations {
+    if iterations >= goal.budget.max_iterations {
         return Ok(Some(StopCondition::RoundsCompleted));
     }
 
@@ -965,14 +807,13 @@ pub fn scheduling_decision(run_id: &RunId, work: &WorkItem, task_id: &TaskId) ->
 mod tests {
     use super::*;
 
-    fn goal(mode: Mode, question: &str, deliverables: &[&str]) -> Goal {
+    fn goal(question: &str, deliverables: &[&str]) -> Goal {
         Goal {
             id: GoalId::new(),
             schema_version: SCHEMA_VERSION,
             run_id: RunId::from_raw("run_1"),
             revision: 0,
             question: question.into(),
-            mode,
             deliverables: deliverables.iter().map(|s| s.to_string()).collect(),
             inputs: vec![],
             scope: None,
@@ -989,63 +830,8 @@ mod tests {
     }
 
     #[test]
-    fn critique_only_task_does_not_schedule_generation() {
-        let plan = build_plan(
-            &goal(
-                Mode::Task,
-                "review my study design for confounding",
-                &["critique"],
-            ),
-            0,
-        );
-        assert!(
-            !plan.roles.contains(&Role::Generation.as_str().to_string()),
-            "critique-only task must not require Generation (SPEC §13): {:?}",
-            plan.roles
-        );
-        assert!(plan.roles.contains(&Role::Reflection.as_str().to_string()));
-        assert!(plan.rationale.contains("'review' → Reflection"));
-    }
-
-    #[test]
-    fn literature_task_needs_no_tournament() {
-        let plan = build_plan(
-            &goal(
-                Mode::Task,
-                "compare these five papers and explain where they disagree",
-                &["cited comparison"],
-            ),
-            0,
-        );
-        assert!(
-            !plan.roles.contains(&Role::Ranking.as_str().to_string()),
-            "a literature task must not generate a tournament: {:?}",
-            plan.roles
-        );
-        assert!(
-            !plan
-                .stopping_conditions
-                .contains(&StopCondition::RoundsCompleted),
-            "task mode has no campaign rounds: {:?}",
-            plan.stopping_conditions
-        );
-    }
-
-    #[test]
-    fn matches_only_at_word_starts() {
-        // "peer-reviewed" mentions review; "previewed" does not.
-        let plan = build_plan(&goal(Mode::Task, "summarise what we previewed", &[]), 0);
-        assert!(!plan.roles.contains(&Role::Reflection.as_str().to_string()));
-        let plan = build_plan(
-            &goal(Mode::Task, "assess the peer-reviewed evidence", &[]),
-            0,
-        );
-        assert!(plan.roles.contains(&Role::Reflection.as_str().to_string()));
-    }
-
-    #[test]
     fn campaign_uses_the_full_role_set() {
-        let plan = build_plan(&goal(Mode::Campaign, "find explanations for X", &[]), 0);
+        let plan = build_plan(&goal("find explanations for X", &[]), 0);
         for role in [
             Role::Generation,
             Role::Reflection,
@@ -1067,42 +853,6 @@ mod tests {
     }
 
     #[test]
-    fn negation_suppresses_a_role() {
-        let g = goal(
-            Mode::Task,
-            "review my study design for confounding; do not generate new hypotheses",
-            &["critique"],
-        );
-        let plan = build_plan(&g, 0);
-        assert!(!plan.roles.contains(&Role::Generation.as_str().to_string()));
-
-        // A genuine request in a later clause still counts.
-        let g2 = goal(
-            Mode::Task,
-            "do not review the protocol. propose hypotheses for the anomaly",
-            &[],
-        );
-        let plan2 = build_plan(&g2, 0);
-        assert!(
-            plan2.roles.contains(&Role::Generation.as_str().to_string()),
-            "a negation in an earlier clause must not suppress a later request: {:?}",
-            plan2.roles
-        );
-    }
-
-    #[test]
-    fn exclusions_override_the_question() {
-        let mut g = goal(Mode::Task, "propose hypotheses for this anomaly", &[]);
-        g.exclusions = vec!["no new hypotheses; critique only".into()];
-        let plan = build_plan(&g, 0);
-        assert!(
-            !plan.roles.contains(&Role::Generation.as_str().to_string()),
-            "an explicit exclusion must override the question: {:?}",
-            plan.roles
-        );
-    }
-
-    #[test]
     fn negative_weights_are_rejected() {
         let w = Weights {
             unreviewed_item: -1.0,
@@ -1115,7 +865,7 @@ mod tests {
     #[tokio::test]
     async fn output_call_reserve_stops_campaign_as_budget_exhausted() {
         let store = Store::open_in_memory().await.unwrap();
-        let mut g = goal(Mode::Campaign, "find explanations for X", &[]);
+        let mut g = goal("find explanations for X", &[]);
         g.budget.max_model_calls = 2;
         g.budget.reserve_calls_for_output = 1;
         let usage = BudgetUsage {
@@ -1131,7 +881,7 @@ mod tests {
     #[tokio::test]
     async fn completing_every_campaign_round_is_not_budget_exhaustion() {
         let store = Store::open_in_memory().await.unwrap();
-        let mut g = goal(Mode::Campaign, "find explanations for X", &[]);
+        let mut g = goal("find explanations for X", &[]);
         g.budget.max_iterations = 10;
         g.budget.max_model_calls = 2;
         g.budget.reserve_calls_for_output = 1;

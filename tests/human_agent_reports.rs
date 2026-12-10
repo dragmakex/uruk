@@ -9,7 +9,7 @@ use uruk::report;
 
 #[tokio::test]
 async fn human_report_explains_only_the_top_five_active_candidates() {
-    let f = fixture(Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let mut items = Vec::new();
     for i in 0..7 {
         items.push(seed_item(&f, &format!("Candidate {i}")).await);
@@ -47,7 +47,7 @@ async fn human_report_explains_only_the_top_five_active_candidates() {
 
 #[tokio::test]
 async fn fewer_than_five_findings_are_labelled_without_inventing_more() {
-    let f = fixture(Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     seed_item(&f, "Only recorded candidate").await;
     let export = report::export_run(&f.store, &f.run_id).await.unwrap();
     let markdown = tokio::fs::read_to_string(export.dir.join("REPORT.md"))
@@ -61,7 +61,7 @@ async fn fewer_than_five_findings_are_labelled_without_inventing_more() {
 
 #[tokio::test]
 async fn agent_report_preserves_structured_records_and_the_exact_human_report() {
-    let f = fixture(Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let item = seed_item(&f, "Traceable candidate").await;
     seed_review(&f, &item).await;
     let export = report::export_run(&f.store, &f.run_id).await.unwrap();
@@ -101,7 +101,7 @@ async fn agent_report_preserves_structured_records_and_the_exact_human_report() 
 
 #[tokio::test]
 async fn current_assessment_links_are_explained_even_when_the_original_link_was_context() {
-    let f = fixture(Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let item = seed_item(&f, "Measured candidate").await;
     let source = seed_source(&f, "Recorded study", "Measured data").await;
     let mut review = seed_review(&f, &item).await;

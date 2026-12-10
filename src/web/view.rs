@@ -84,7 +84,6 @@ pub struct ProviderWaitView {
 #[derive(Debug, Serialize)]
 pub struct GoalView {
     pub question: String,
-    pub mode: String,
     pub revision: u32,
     pub deliverables: Vec<String>,
     pub rubric: Rubric,
@@ -491,9 +490,7 @@ pub async fn candidate_history(
     item_id: &ItemId,
     request: PageRequest,
 ) -> Result<Option<CandidateHistory>> {
-    let (slice, tally) = store
-        .candidate_match_page(run_id, item_id, request)
-        .await?;
+    let (slice, tally) = store.candidate_match_page(run_id, item_id, request).await?;
     let ids: Vec<ItemId> = slice
         .records
         .iter()
@@ -688,7 +685,6 @@ pub async fn run_snapshot(store: &Store, run_id: &RunId) -> Result<RunSnapshot> 
         },
         goal: GoalView {
             question: goal.question,
-            mode: goal.mode.as_str().to_string(),
             revision: goal.revision,
             deliverables: goal.deliverables,
             rubric: goal.rubric,

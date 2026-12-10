@@ -27,7 +27,6 @@ pub struct RunOverview {
     pub stop_condition: Option<StopCondition>,
     pub iterations: u32,
     pub question: String,
-    pub mode: Mode,
     pub created_at: String,
     pub updated_at: String,
     /// Place on the run queue while `state` is `queued`: `1` is next to
@@ -80,7 +79,6 @@ pub(crate) fn overview_from_row(r: &sqlx::sqlite::SqliteRow) -> Result<RunOvervi
             .and_then(StopCondition::parse),
         iterations: r.get::<i64, _>("iterations") as u32,
         question: goal.question,
-        mode: goal.mode,
         created_at: r.get::<String, _>("created_at"),
         updated_at: r.get::<String, _>("updated_at"),
         queue_position: None,

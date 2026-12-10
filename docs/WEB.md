@@ -224,7 +224,7 @@ cannot quietly skip the check.
 | --- | --- |
 | `GET /api/health` | liveness and version; public, never sets a cookie |
 | `GET /api/runs` | a page of this browser's runs, newest first, with goal, state, queue position, and provider wait; optional `state` filter |
-| `POST /api/runs` | start a run owned by this browser: `{goal, mode?, ranking?, …}`; it is enqueued, not executed at once |
+| `POST /api/runs` | start a run owned by this browser: `{goal, ranking?, …}`; it is enqueued, not executed at once |
 | `GET /api/runs/{id}` | run metadata, counts, agents and bounded leading-five overview |
 | `GET /api/runs/{id}/tasks/{tid}/reasoning` | a page of one task's provider reasoning, newest reply first; `total` counts only replies that carried reasoning |
 | `GET /api/runs/{id}/items/{iid}/matches` | a page of one candidate's matches, newest first, with a `tally` of results over all of them |
@@ -272,8 +272,8 @@ foreign run, a foreign source, and a nonexistent one are indistinguishable.
 The live run view separates **Scientist input**, the **Supervisor**, an
 **asynchronous worker pool**, **Tools and retrieval**, and **Shared context
 memory**. The leading-five output stays above the map. The six campaign roles
-are shown only when present in the recorded plan or task history; bounded tasks
-are not padded with fictional workers. Search and execution workers, when
+are shown only when present in the recorded plan or task history; workers are
+never padded with fictional ones. Search and execution workers, when
 recorded, appear with the tools rather than as additional scientific stages.
 
 The snapshot now includes the goal's `rubric` (preferences, attributes,
@@ -389,8 +389,8 @@ resolved text, it never slices offsets itself (`src/report/citations.rs`).
 `POST /api/runs` accepts the full start configuration
 (`src/web/start.rs` is the authority):
 
-- `mode` (`task` default, `campaign`) and `ranking` (`simple` default,
-  `tournament`). Both ranking options keep the Elo tournament; the
+- `ranking` (`simple` default, `tournament`); every run is a campaign.
+  Both ranking options keep the Elo tournament; the
   stored difference is the §7 debate turn cap, which is what
   "single-turn comparison" versus "multi-turn scientific debate" means
   in this engine. `max_debate_turns` (2–10, default 5) therefore only
@@ -411,9 +411,6 @@ resolved text, it never slices offsets itself (`src/report/citations.rs`).
   transmits goal-derived queries to those operators;
   `search_connectors` narrows the connector set. Execution is never
   grantable; unknown fields are refused outright.
-- `dry_run: true` validates and plans without creating
-  anything, returning the plan, inputs, permissions, and budget the
-  start would use.
 
 Request bodies are capped at 128 KiB — except `POST /api/uploads`, which
 carries raw file bytes under its own per-file limit (16 MiB default)
@@ -525,7 +522,7 @@ nothing here has been deployed.
   creation, listing, deletion, owner isolation, size/count/type bounds,
   and path-shaped name refusal. `tests/web_start_config.rs` covers the
   full start configuration: goal-record round-trips, grant semantics,
-  upload ingestion, dry-run previews, and the refusal of execution and
+  upload ingestion, and the refusal of execution and
   path fields. Everything is offline.
 - Frontend: `cd web && bun run check` runs ESLint, `tsc --noEmit`, Vitest
   (runtime parsers, formatting, the SSE reducer, form validation, agent

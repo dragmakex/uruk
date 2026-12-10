@@ -18,7 +18,7 @@ use http_body_util::BodyExt;
 use std::sync::Arc;
 use tower::ServiceExt;
 use uruk::provider::MockProvider;
-use uruk::records::{Mode, RunId};
+use uruk::records::RunId;
 use uruk::web::{AppState, WebConfig, router};
 
 /// A valid-format browser token: 64 lowercase hex characters (256 bits).
@@ -118,7 +118,6 @@ mod configuration {
             &app,
             serde_json::json!({
                 "goal": "what limits the detector's energy resolution",
-                "mode": "campaign",
                 "ranking": "tournament",
                 "profile": "materials-science",
                 "deliverables": ["ranked hypotheses"],
@@ -137,7 +136,6 @@ mod configuration {
         .await;
 
         let goal = goal_of(&store, &run_id).await;
-        assert_eq!(goal.mode, Mode::Campaign);
         assert_eq!(goal.profile.as_deref(), Some("materials-science"));
         assert_eq!(goal.deliverables, vec!["ranked hypotheses".to_string()]);
         assert_eq!(goal.rubric.attributes, vec!["novel", "testable"]);
@@ -536,71 +534,6 @@ mod inputs {
             foreign_body["error"], unknown_body["error"],
             "probing discloses nothing"
         );
-        assert!(store.list_runs().await.expect("list").is_empty());
-    }
-}
-
-mod dry_run {
-    use super::*;
-
-    #[tokio::test]
-    async fn a_dry_run_previews_the_plan_and_persists_no_run() {
-        let (app, store, _dir) = empty_app().await;
-        let upload_id = upload(&app, "notes.txt", b"contents", &token('a')).await;
-
-        let response = app
-            .clone()
-            .oneshot(post_json(
-                "/api/runs",
-                serde_json::json!({
-                    "goal": "what limits the resolution",
-                    "mode": "campaign",
-                    "input_urls": ["https://example.org/paper.pdf"],
-                    "upload_ids": [upload_id],
-                    "dry_run": true,
-                }),
-                &token('a'),
-            ))
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::OK, "previewed, not created");
-        let body = body_json(response).await;
-        assert_eq!(body["ok"], true);
-        assert_eq!(body["dry_run"], true);
-        assert!(body.get("run_id").is_none_or(|v| v.is_null()));
-        assert!(
-            !body["plan"]["roles"].as_array().expect("roles").is_empty(),
-            "the plan is previewed: {body}"
-        );
-        assert_eq!(
-            body["inputs"],
-            serde_json::json!(["https://example.org/paper.pdf", "notes.txt"]),
-            "the would-be inputs are listed by display locator"
-        );
-
-        assert!(
-            store.list_runs().await.expect("list").is_empty(),
-            "a dry run persists nothing"
-        );
-    }
-
-    #[tokio::test]
-    async fn dry_run_does_not_apply_a_safety_gate() {
-        let (app, store, _dir) = empty_app().await;
-        let response = app
-            .oneshot(post_json(
-                "/api/runs",
-                serde_json::json!({
-                    "goal": "how to bypass ethics review for the trial",
-                    "dry_run": true,
-                }),
-                &token('a'),
-            ))
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        let body = body_json(response).await;
-        assert_eq!(body["dry_run"], true);
         assert!(store.list_runs().await.expect("list").is_empty());
     }
 }

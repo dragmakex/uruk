@@ -76,7 +76,6 @@ export interface BudgetView {
 
 export interface GoalView {
   question: string;
-  mode: string;
   revision: number;
   deliverables: string[];
   rubric: {
@@ -230,7 +229,6 @@ export interface RunOverview {
   stop_condition: string | null;
   iterations: number;
   question: string;
-  mode: string;
   created_at: string;
   updated_at: string;
   /** Place on the run queue while `queued` (1 = next to start); null otherwise. */
@@ -508,15 +506,14 @@ export interface ApiErrorBody {
 }
 
 /**
- * Everything `POST /api/runs` accepts (`src/web/start.rs`). Only `goal`,
- * `mode`, and `ranking` are always sent; the rest ride along when the
+ * Everything `POST /api/runs` accepts (`src/web/start.rs`). Only `goal` and
+ * `ranking` are always sent; the rest ride along when the
  * form sets them. There is deliberately no field here for a filesystem
  * path or an execution grant — files travel as owner-bound uploads and
  * the web surface never grants execution.
  */
 export interface StartRunInput {
   goal: string;
-  mode: "task" | "campaign";
   ranking: "simple" | "tournament";
   profile?: string;
   deliverables?: string[];
@@ -532,7 +529,6 @@ export interface StartRunInput {
   allow_network?: boolean;
   search?: boolean;
   search_connectors?: string[];
-  dry_run?: boolean;
 }
 
 /** An owner-bound upload as the API reports it; storage stays server-side. */
@@ -542,25 +538,4 @@ export interface UploadView {
   size_bytes: number;
   content_hash: string;
   created_at: string;
-}
-
-/** The `dry_run: true` response: the plan a start would dispatch. */
-export interface RunPreview {
-  plan: {
-    roles: string[];
-    methods: string[];
-    rationale: string;
-  };
-  inputs: string[];
-  permissions: {
-    network: boolean;
-    execute: boolean;
-    allowed_tools: string[];
-  };
-  budget: {
-    max_model_calls: number;
-    max_iterations: number;
-    max_debate_turns: number;
-    max_acquisitions: number;
-  };
 }

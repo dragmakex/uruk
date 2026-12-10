@@ -36,7 +36,7 @@ async fn original_adjusted(
     supported: bool,
     adjust: impl FnOnce(&Fixture, &mut ExecRequest),
 ) -> (Fixture, ResearchItem, Experiment) {
-    let f = fixture_with(Mode::Task, MockProvider::new(), |g| {
+    let f = fixture_with(MockProvider::new(), |g| {
         g.permissions.execute = true;
         g.permissions.allowed_tools = vec!["sh".into()];
     })
@@ -303,7 +303,7 @@ async fn recorded_reproduction_is_not_scheduled_again() {
 
 #[tokio::test]
 async fn verification_cannot_borrow_another_runs_experiment() {
-    let f = fixture(Mode::Task, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let outcome = verify(&f, &ExperimentId::new()).await;
     assert_eq!(outcome.state, TaskState::Failed);
     assert_eq!(outcome.cost.tool_executions, 0);

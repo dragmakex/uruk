@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiFailure } from "@/lib/api";
-import type { RunPreview, UploadView } from "@/lib/types";
+import type { UploadView } from "@/lib/types";
 import { RunForm } from "./RunForm";
 
 const pushMock = vi.fn();
@@ -11,7 +11,6 @@ vi.mock("next/navigation", () => ({
 }));
 
 const startRunMock = vi.fn();
-const previewRunMock = vi.fn();
 const uploadFileMock = vi.fn();
 const deleteUploadMock = vi.fn();
 const fetchUploadsMock = vi.fn();
@@ -20,7 +19,6 @@ vi.mock("@/lib/api", async () => {
   return {
     ...actual,
     startRun: (input: unknown) => startRunMock(input),
-    previewRun: (input: unknown) => previewRunMock(input),
     uploadFile: (file: unknown) => uploadFileMock(file),
     deleteUpload: (id: unknown) => deleteUploadMock(id),
     fetchUploads: () => fetchUploadsMock(),
@@ -30,7 +28,6 @@ vi.mock("@/lib/api", async () => {
 beforeEach(() => {
   pushMock.mockReset();
   startRunMock.mockReset();
-  previewRunMock.mockReset();
   uploadFileMock.mockReset();
   deleteUploadMock.mockReset();
   fetchUploadsMock.mockReset();
@@ -39,7 +36,6 @@ beforeEach(() => {
 
 /** The payload an untouched form submits: visible defaults, no grants. */
 const DEFAULT_PAYLOAD = {
-  mode: "campaign",
   ranking: "simple",
   max_model_calls: 200,
   max_iterations: 10,
@@ -52,22 +48,6 @@ const UPLOAD: UploadView = {
   size_bytes: 9,
   content_hash: "abc123",
   created_at: "2026-10-08T10:00:00Z",
-};
-
-const PREVIEW: RunPreview = {
-  plan: {
-    roles: ["generation", "reflection", "ranking"],
-    methods: ["grounded hypothesis generation"],
-    rationale: "campaign mode runs the full loop",
-  },
-  inputs: [],
-  permissions: { network: false, execute: false, allowed_tools: [] },
-  budget: {
-    max_model_calls: 200,
-    max_iterations: 10,
-    max_debate_turns: 1,
-    max_acquisitions: 8,
-  },
 };
 
 describe("RunForm", () => {
@@ -121,16 +101,14 @@ describe("RunForm", () => {
     expect(screen.getByRole("radio", { name: /^Multi-turn/ })).not.toBeChecked();
   });
 
-  it("keeps only the two actions in the form footer", () => {
+  it("has a single start action and no preview", () => {
     render(<RunForm />);
 
     const footer = screen
       .getByRole("button", { name: "Start research" })
       .closest(".panel-foot");
-    expect(footer?.children).toHaveLength(2);
-    expect(
-      screen.getByRole("button", { name: "Preview plan" }),
-    ).toBeInTheDocument();
+    expect(footer?.children).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: /Preview/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/limits: 200 model calls/)).not.toBeInTheDocument();
   });
 
@@ -174,7 +152,6 @@ describe("RunForm", () => {
       screen.getByLabelText("Research goal"),
       "compare sorbent regeneration strategies",
     );
-    await user.click(screen.getByRole("radio", { name: /^Task/ }));
     await user.click(screen.getByRole("radio", { name: /^Multi-turn/ }));
 
     const turns = screen.getByLabelText("Debate turns");
@@ -223,7 +200,6 @@ describe("RunForm", () => {
 
     expect(startRunMock).toHaveBeenCalledWith({
       goal: "compare sorbent regeneration strategies",
-      mode: "task",
       ranking: "tournament",
       profile: "materials-science",
       deliverables: ["ranked hypotheses", "evidence table"],
@@ -454,46 +430,12 @@ describe("RunForm", () => {
       new File(["alpha"], "notes.txt", { type: "text/plain" }),
     );
     expect(screen.getByLabelText("Attach a file")).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Preview plan" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Start research" })).toBeDisabled();
 
     finishUpload?.(UPLOAD);
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Start research" })).toBeEnabled(),
     );
-  });
-
-  it("previews the plan without starting a run", async () => {
-    previewRunMock.mockResolvedValue(PREVIEW);
-    const user = userEvent.setup();
-    render(<RunForm />);
-
-    await user.type(screen.getByLabelText("Research goal"), "a goal");
-    await user.click(screen.getByRole("button", { name: "Preview plan" }));
-
-    expect(previewRunMock).toHaveBeenCalledWith(
-      { goal: "a goal", ...DEFAULT_PAYLOAD },
-    );
-    expect(
-      await screen.findByText("generation, reflection, ranking"),
-    ).toBeInTheDocument();
-    expect(screen.getByText("campaign mode runs the full loop")).toBeInTheDocument();
-    expect(screen.getByLabelText("Plan preview")).toHaveTextContent(
-      "200 calls · 10 rounds · 1 debate turns · 8 acquisitions",
-    );
-    expect(startRunMock).not.toHaveBeenCalled();
-    expect(pushMock).not.toHaveBeenCalled();
-  });
-
-  it("validates before previewing too", async () => {
-    const user = userEvent.setup();
-    render(<RunForm />);
-
-    await user.click(screen.getByRole("button", { name: "Preview plan" }));
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "State the research goal first.",
-    );
-    expect(previewRunMock).not.toHaveBeenCalled();
   });
 
   it("shows a human-readable error when the start is rejected without raw kind codes", async () => {

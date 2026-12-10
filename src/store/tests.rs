@@ -13,7 +13,6 @@ pub(crate) fn test_run() -> (Run, Goal) {
         run_id: run_id.clone(),
         revision: 0,
         question: "test question".into(),
-        mode: Mode::Task,
         deliverables: vec!["report".into()],
         inputs: vec![],
         scope: None,
@@ -116,7 +115,7 @@ pub(crate) fn test_plan(run_id: &RunId, goal_id: &GoalId) -> Plan {
         methods: vec![],
         priorities: vec![],
         outputs: vec![],
-        stopping_conditions: vec![StopCondition::DeliverableSatisfied],
+        stopping_conditions: vec![StopCondition::RoundsCompleted],
         rubric: Rubric::default(),
         rationale: "test plan".into(),
         created_at: now(),
@@ -1335,7 +1334,7 @@ async fn cancelling_a_run_is_refused_once_it_is_terminal() {
         .set_run_state(
             &run2.id,
             RunState::Completed,
-            Some(StopCondition::DeliverableSatisfied),
+            Some(StopCondition::RoundsCompleted),
         )
         .await
         .unwrap();
@@ -1368,14 +1367,12 @@ async fn project_identity_is_stable_and_derived_from_the_project_dir() {
 async fn rounds_completed_migration_repairs_only_runs_that_finished_all_rounds() {
     let store = Store::open_in_memory().await.unwrap();
     let (mut finished, mut finished_goal) = test_run();
-    finished_goal.mode = Mode::Campaign;
     finished_goal.budget.max_iterations = 10;
     finished.state = RunState::BudgetExhausted;
     finished.stop_condition = Some(StopCondition::BudgetExhausted);
     finished.iterations = finished_goal.budget.max_iterations;
 
     let (mut exhausted, mut exhausted_goal) = test_run();
-    exhausted_goal.mode = Mode::Campaign;
     exhausted_goal.budget.max_iterations = 10;
     exhausted.state = RunState::BudgetExhausted;
     exhausted.stop_condition = Some(StopCondition::BudgetExhausted);
@@ -1387,6 +1384,11 @@ async fn rounds_completed_migration_repairs_only_runs_that_finished_all_rounds()
         .unwrap();
     store.create_run(&finished, &finished_goal).await.unwrap();
     store.create_run(&exhausted, &exhausted_goal).await.unwrap();
+    // Goals stored before this migration recorded the campaign explicitly.
+    sqlx::query("UPDATE goals SET body = json_set(body, '$.mode', 'campaign')")
+        .execute(store.pool())
+        .await
+        .unwrap();
     sqlx::raw_sql(include_str!("../../migrations/0011_rounds_completed.sql"))
         .execute(store.pool())
         .await

@@ -16,7 +16,7 @@ use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use tower::ServiceExt;
 use uruk::provider::MockProvider;
-use uruk::records::{AccessLevel, Locator, Mode, ObservationNote, Origin};
+use uruk::records::{AccessLevel, Locator, ObservationNote, Origin};
 use uruk::web::{AppState, WebConfig, router};
 
 /// Deliberately multibyte source text: Greek, accented Latin, and CJK, so
@@ -30,8 +30,8 @@ fn token(fill: char) -> String {
     std::iter::repeat_n(fill, 64).collect()
 }
 
-async fn seeded_app(mode: Mode) -> (axum::Router, common::Fixture) {
-    let fixture = common::fixture_owned(mode, MockProvider::new(), common::BROWSER_TOKEN).await;
+async fn seeded_app() -> (axum::Router, common::Fixture) {
+    let fixture = common::fixture_owned(MockProvider::new(), common::BROWSER_TOKEN).await;
     let state = AppState::new(
         fixture.store.clone(),
         fixture.provider.clone(),
@@ -42,7 +42,7 @@ async fn seeded_app(mode: Mode) -> (axum::Router, common::Fixture) {
 
 /// A router over a CLI-style fixture: the run has no owner record.
 async fn cli_app() -> (axum::Router, common::Fixture) {
-    let fixture = common::fixture(Mode::Task, MockProvider::new()).await;
+    let fixture = common::fixture(MockProvider::new()).await;
     let state = AppState::new(
         fixture.store.clone(),
         fixture.provider.clone(),
@@ -78,7 +78,7 @@ mod source_detail {
 
     #[tokio::test]
     async fn reports_the_source_record_and_its_passage_count() {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         let source = common::seed_source_adjusted(&fixture, "paper-el", MULTIBYTE_TEXT, |s| {
             s.access = AccessLevel::AbstractOnly;
             s.access_limitations = Some("figures were not extracted".into());
@@ -110,7 +110,7 @@ mod source_detail {
 
     #[tokio::test]
     async fn a_source_without_indexed_text_reports_zero_passages() {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         let source = common::seed_source_adjusted(&fixture, "meta-only", "unused", |s| {
             s.access = AccessLevel::MetadataOnly;
             s.text_artifact = None;
@@ -128,7 +128,7 @@ mod source_detail {
         // Both runs belong to the same browser; the source is still only
         // reachable under its own run. This fails if the handler fetched the
         // source globally and filtered afterwards.
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         let other_run = super::start_run(&app, common::BROWSER_TOKEN).await;
         let foreign = common::seed_source_adjusted(&fixture, "other-run", "text", |s| {
             s.run_id = uruk::records::RunId::from_raw(other_run);
@@ -142,7 +142,7 @@ mod source_detail {
 
     #[tokio::test]
     async fn an_existing_but_unowned_source_answers_exactly_like_an_unknown_one() {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         let source = common::seed_source(&fixture, "paper-a", "measured effect").await;
 
         // Browser B probes A's run and source: the run-level check answers.
@@ -179,7 +179,7 @@ mod source_passages {
 
     #[tokio::test]
     async fn browsing_lists_passages_in_sequence_order_with_byte_offsets() {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         let source = common::seed_source(&fixture, "paper-el", MULTIBYTE_TEXT).await;
         fixture
             .store
@@ -217,7 +217,7 @@ mod source_passages {
 
     #[tokio::test]
     async fn browsing_pages_with_offset_and_limit() {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         // Three well-separated paragraphs, each too big to pack together.
         let text = format!(
             "{a}\n\n{b}\n\n{c}",
@@ -246,7 +246,7 @@ mod source_passages {
 
     #[tokio::test]
     async fn an_offset_past_the_end_is_an_empty_page_not_an_error() {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         let source = common::seed_source(&fixture, "small", "tiny text").await;
         fixture
             .store
@@ -266,7 +266,7 @@ mod source_passages {
 
     #[tokio::test]
     async fn searching_is_scoped_to_the_source_not_the_run() {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         let here = common::seed_source(&fixture, "here", "catalyst degradation observed").await;
         let elsewhere =
             common::seed_source(&fixture, "elsewhere", "catalyst degradation elsewhere").await;
@@ -289,7 +289,7 @@ mod source_passages {
 
     #[tokio::test]
     async fn search_matches_accented_terms_via_diacritic_folding() {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         let source = common::seed_source(&fixture, "paper-el", MULTIBYTE_TEXT).await;
         fixture
             .store
@@ -310,7 +310,7 @@ mod source_passages {
 
     #[tokio::test]
     async fn a_blank_search_query_is_a_validation_error() {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         let source = common::seed_source(&fixture, "paper", "text").await;
         let uri = format!(
             "/api/runs/{}/sources/{}/passages?q=%20",
@@ -323,7 +323,7 @@ mod source_passages {
 
     #[tokio::test]
     async fn an_unparsable_limit_is_a_json_validation_error() {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         let source = common::seed_source(&fixture, "paper", "text").await;
         let uri = format!(
             "/api/runs/{}/sources/{}/passages?limit=abc",
@@ -336,7 +336,7 @@ mod source_passages {
 
     #[tokio::test]
     async fn foreign_browsers_get_not_found_for_passages() {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         let source = common::seed_source(&fixture, "paper", "text").await;
         let uri = format!(
             "/api/runs/{}/sources/{}/passages",
@@ -351,7 +351,7 @@ mod library_filters {
     use super::*;
 
     async fn filterable_fixture() -> (axum::Router, common::Fixture) {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         common::seed_source_adjusted(&fixture, "full-url", "full text here", |s| {
             s.origin = Origin::Url("https://example.org/a".into());
             s.access = AccessLevel::FullText;
@@ -467,7 +467,7 @@ mod library_search {
 
     #[tokio::test]
     async fn owner_wide_search_spans_the_owners_sources_and_names_them() {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         let a = common::seed_source(&fixture, "paper-a", "catalyst degradation in reactor A").await;
         let b = common::seed_source(&fixture, "paper-b", "catalyst poisoning in reactor B").await;
         for (s, t) in [
@@ -499,7 +499,7 @@ mod library_search {
 
     #[tokio::test]
     async fn a_blank_query_is_a_validation_error() {
-        let (app, _fixture) = seeded_app(Mode::Task).await;
+        let (app, _fixture) = seeded_app().await;
         let response = app
             .oneshot(get("/api/library/passages?q=%20%20"))
             .await
@@ -512,7 +512,7 @@ mod library_search {
     async fn foreign_and_cli_passages_are_invisible_to_a_searching_browser() {
         // One store with an owned run (browser A) and a CLI run, both with
         // indexed passages matching the query.
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         let owned = common::seed_source(&fixture, "owned", "shared keyword catalyst").await;
         fixture
             .store
@@ -564,7 +564,7 @@ mod citations {
 
     #[tokio::test]
     async fn a_deliverable_span_citation_resolves_to_the_exact_bytes() {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         let source = common::seed_source(&fixture, "paper-el", MULTIBYTE_TEXT).await;
         let (start, end) = span_of(MULTIBYTE_TEXT, "Détente thermique du détecteur");
         common::seed_deliverable(
@@ -612,7 +612,7 @@ mod citations {
 
     #[tokio::test]
     async fn a_coarse_locator_resolves_to_the_source_not_to_bytes() {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         let source = common::seed_source(&fixture, "paper-a", "plain text").await;
         common::seed_deliverable(
             &fixture,
@@ -637,7 +637,7 @@ mod citations {
 
     #[tokio::test]
     async fn a_citation_of_an_unrecorded_source_is_unresolved_not_invented() {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         common::seed_deliverable(
             &fixture,
             &serde_json::json!({
@@ -666,7 +666,7 @@ mod citations {
 
     #[tokio::test]
     async fn observation_citations_are_reported_with_their_review() {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         let source = common::seed_source(&fixture, "paper-el", MULTIBYTE_TEXT).await;
         let item = common::seed_item(&fixture, "Candidate").await;
         let (start, end) = span_of(MULTIBYTE_TEXT, "熱ドリフトが測定の誤差収支を支配する。");
@@ -718,7 +718,7 @@ mod citations {
 
     #[tokio::test]
     async fn a_span_inside_a_multibyte_character_is_unresolved() {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         let source = common::seed_source(&fixture, "paper-el", MULTIBYTE_TEXT).await;
         // Byte 1 is inside the two-byte Greek capital Eta at the start.
         assert!(!MULTIBYTE_TEXT.is_char_boundary(1));
@@ -751,7 +751,7 @@ mod citations {
 
     #[tokio::test]
     async fn a_span_past_the_end_of_the_artifact_is_unresolved() {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         let source = common::seed_source(&fixture, "short", "short text").await;
         let item = common::seed_item(&fixture, "Candidate").await;
         common::seed_observation_review(
@@ -779,7 +779,7 @@ mod citations {
 
     #[tokio::test]
     async fn artifact_drift_makes_a_span_unresolved_instead_of_serving_new_bytes() {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         let source = common::seed_source(&fixture, "drifty", "original artifact words").await;
         let item = common::seed_item(&fixture, "Candidate").await;
         common::seed_observation_review(
@@ -818,7 +818,7 @@ mod citations {
 
     #[tokio::test]
     async fn a_missing_artifact_file_is_unresolved() {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         let source = common::seed_source(&fixture, "vanishing", "will be deleted").await;
         let item = common::seed_item(&fixture, "Candidate").await;
         common::seed_observation_review(
@@ -846,7 +846,7 @@ mod citations {
 
     #[tokio::test]
     async fn a_run_without_citations_reports_an_empty_list() {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         let uri = format!("/api/runs/{}/citations", fixture.run_id);
         let response = app.oneshot(get(&uri)).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
@@ -856,7 +856,7 @@ mod citations {
 
     #[tokio::test]
     async fn foreign_browsers_get_not_found_for_citations() {
-        let (app, fixture) = seeded_app(Mode::Task).await;
+        let (app, fixture) = seeded_app().await;
         let uri = format!("/api/runs/{}/citations", fixture.run_id);
         let response = app.oneshot(get_as(&uri, &token('b'))).await.unwrap();
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
@@ -869,7 +869,7 @@ mod store_level {
 
     #[tokio::test]
     async fn get_source_in_run_refuses_a_source_of_another_run() {
-        let fixture = common::fixture(Mode::Task, MockProvider::new()).await;
+        let fixture = common::fixture(MockProvider::new()).await;
         let source = common::seed_source(&fixture, "paper", "text").await;
 
         let other = uruk::records::RunId::from_raw("run_other");
@@ -898,7 +898,7 @@ mod store_level {
 
     #[tokio::test]
     async fn source_passage_queries_are_run_constrained() {
-        let fixture = common::fixture(Mode::Task, MockProvider::new()).await;
+        let fixture = common::fixture(MockProvider::new()).await;
         let source = common::seed_source(&fixture, "paper", "catalyst degradation text").await;
         fixture
             .store
@@ -935,8 +935,7 @@ mod store_level {
 
     #[tokio::test]
     async fn owner_wide_passage_search_is_owner_constrained_in_sql() {
-        let fixture =
-            common::fixture_owned(Mode::Task, MockProvider::new(), common::BROWSER_TOKEN).await;
+        let fixture = common::fixture_owned(MockProvider::new(), common::BROWSER_TOKEN).await;
         let source = common::seed_source(&fixture, "paper", "catalyst degradation text").await;
         fixture
             .store
@@ -970,8 +969,7 @@ mod store_level {
     async fn the_metadata_text_filter_treats_instr_literally_not_as_a_pattern() {
         // `%` and `_` are LIKE metacharacters; the filter must treat them as
         // literal text and match nothing here.
-        let fixture =
-            common::fixture_owned(Mode::Task, MockProvider::new(), common::BROWSER_TOKEN).await;
+        let fixture = common::fixture_owned(MockProvider::new(), common::BROWSER_TOKEN).await;
         common::seed_source(&fixture, "plain-title", "text").await;
 
         let owner = OwnerDigest::from_token(common::BROWSER_TOKEN);

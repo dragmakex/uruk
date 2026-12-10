@@ -10,13 +10,12 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tower::ServiceExt;
 use uruk::{
     provider::{ChatRequest, HttpProvider, Message, MockProvider, ProbeBackoff},
-    records::Mode,
     web::{AppState, WebConfig, router},
 };
 
 #[tokio::test]
 async fn every_inbound_request_has_a_persistent_correlated_result() {
-    let f = fixture(Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let app = router(AppState::new(
         f.store.clone(),
         f.provider.clone(),
@@ -68,7 +67,7 @@ async fn every_inbound_request_has_a_persistent_correlated_result() {
 
 #[tokio::test]
 async fn every_model_retry_preserves_response_detail_and_run_correlation() {
-    let f = fixture(Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move {
@@ -137,7 +136,7 @@ async fn every_model_retry_preserves_response_detail_and_run_correlation() {
 
 #[tokio::test]
 async fn health_unknown_routes_and_method_errors_are_all_logged() {
-    let f = fixture(Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let app = router(AppState::new(
         f.store.clone(),
         f.provider.clone(),
@@ -177,7 +176,7 @@ async fn health_unknown_routes_and_method_errors_are_all_logged() {
 
 #[tokio::test]
 async fn a_cancelled_model_request_keeps_its_started_record_and_unknown_outcome() {
-    let f = fixture(Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let cancel = tokio_util::sync::CancellationToken::new();
@@ -224,7 +223,7 @@ async fn a_cancelled_model_request_keeps_its_started_record_and_unknown_outcome(
 async fn sse_is_streamed_immediately_and_disconnect_is_audited() {
     use futures_util::StreamExt;
     let token = "a".repeat(64);
-    let f = fixture_owned(Mode::Campaign, MockProvider::new(), &token).await;
+    let f = fixture_owned(MockProvider::new(), &token).await;
     let app = router(AppState::new(
         f.store.clone(),
         f.provider.clone(),
@@ -281,7 +280,7 @@ async fn sse_is_streamed_immediately_and_disconnect_is_audited() {
 
 #[tokio::test]
 async fn a_model_request_is_not_dispatched_if_its_start_cannot_be_logged() {
-    let f = fixture(Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mut ctx = context(&f, Default::default());
     ctx.provider = Arc::new(

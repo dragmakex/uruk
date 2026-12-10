@@ -93,8 +93,14 @@ async fn serve(steps: Vec<Step>) -> (String, tokio::task::JoinHandle<()>, Arc<At
             let request_body = read_request(&mut sock).await;
             counter.fetch_add(1, Ordering::SeqCst);
             let step = match step {
-                Step::ByPrompt if request_body.contains("Requested deliverable:") => {
+                Step::ByPrompt if request_body.contains(anchor::META_DELIVERABLE) => {
                     Step::Reply(200, completion(&synthesis_json()))
+                }
+                Step::ByPrompt if request_body.contains(anchor::GENERATION_LITERATURE) => {
+                    Step::Reply(
+                        200,
+                        completion(&hypothesis_json("Drift", "drift explains it")),
+                    )
                 }
                 Step::ByPrompt => {
                     Step::Reply(200, completion(&review_json("plausible", "fine", false)))
@@ -152,7 +158,7 @@ async fn a_call_served_after_transient_failures_is_charged_once() {
         Step::Reply(200, ok_body()),
     ])
     .await;
-    let f = fixture(Mode::Task, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let ctx = http_context(&f, &url, CancellationToken::new());
 
     let response = ctx.complete(request()).await.unwrap();
@@ -170,7 +176,7 @@ async fn a_call_served_after_transient_failures_is_charged_once() {
 #[tokio::test]
 async fn a_permanently_refused_call_is_charged() {
     let (url, server, received) = serve(vec![Step::Reply(401, "no".into())]).await;
-    let f = fixture(Mode::Task, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let ctx = http_context(&f, &url, CancellationToken::new());
 
     let err = ctx.complete(request()).await.unwrap_err();
@@ -187,7 +193,7 @@ async fn a_permanently_refused_call_is_charged() {
 #[tokio::test]
 async fn a_call_cut_off_by_cancellation_is_charged_once() {
     let (url, server, received) = serve(vec![Step::Reply(503, "{}".into()), Step::Hang]).await;
-    let f = fixture(Mode::Task, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let cancel = CancellationToken::new();
     let ctx = http_context(&f, &url, cancel.clone());
 
@@ -217,7 +223,7 @@ async fn a_call_cut_off_by_cancellation_is_charged_once() {
 /// reply that merely missed, without parsing display strings.
 #[tokio::test]
 async fn provider_failures_are_recorded_with_a_typed_kind() {
-    let f = fixture(Mode::Campaign, MockProvider::new().fail_first(u32::MAX)).await;
+    let f = fixture(MockProvider::new().fail_first(u32::MAX)).await;
     let item = seed_item(&f, "candidate").await;
     let ctx = context(&f, CancellationToken::new());
     let mut task = Task {
@@ -280,9 +286,9 @@ async fn provider_failures_are_recorded_with_a_typed_kind() {
     );
 }
 
-/// Drive a review-then-deliverable task run against an upstream that
+/// Drive a one-round campaign against an upstream that
 /// answers 503 to its first `outage` requests and serves every later one
-/// (a review, then syntheses), with `calls` model calls in the whole
+/// (a review, a hypothesis, then syntheses), with `calls` model calls in the whole
 /// budget.
 async fn run_through_an_outage(
     outage: usize,
@@ -293,10 +299,11 @@ async fn run_through_an_outage(
         .collect();
     steps.extend((0..8).map(|_| Step::ByPrompt));
     let (url, server, received) = serve(steps).await;
-    let f = fixture_with(Mode::Task, MockProvider::new(), |g| {
+    let f = fixture_with(MockProvider::new(), |g| {
         g.question = "assess this candidate".into();
         g.budget.max_model_calls = calls;
         g.budget.reserve_calls_for_output = 0;
+        g.budget.max_iterations = 1;
     })
     .await;
     seed_item(&f, "candidate").await;
@@ -376,7 +383,7 @@ async fn with_no_call_left_nothing_is_sent() {
 #[tokio::test]
 async fn two_tasks_share_durable_headroom_without_overrunning_it() {
     const CEILING: u32 = 3;
-    let f = fixture_with(Mode::Task, MockProvider::new(), |g| {
+    let f = fixture_with(MockProvider::new(), |g| {
         g.budget.max_model_calls = CEILING;
         g.budget.reserve_calls_for_output = 0;
     })
@@ -469,7 +476,7 @@ async fn crash_during_an_outage_charges_the_claimed_call_once_on_recovery() {
             .collect(),
     )
     .await;
-    let f = fixture_with(Mode::Task, MockProvider::new(), |g| {
+    let f = fixture_with(MockProvider::new(), |g| {
         g.budget.max_model_calls = CEILING;
         g.budget.reserve_calls_for_output = 0;
     })
@@ -583,7 +590,7 @@ async fn calls_across_completions_of_one_task_are_distinct_and_capped() {
         Step::Reply(200, ok_body()),
     ])
     .await;
-    let f = fixture_with(Mode::Task, MockProvider::new(), |g| {
+    let f = fixture_with(MockProvider::new(), |g| {
         g.budget.max_model_calls = CEILING;
         g.budget.reserve_calls_for_output = 0;
     })
@@ -687,7 +694,7 @@ impl uruk::provider::Provider for LegacyProvider {
 #[tokio::test]
 async fn a_legacy_provider_implementing_only_complete_is_counted_as_one_attempt() {
     const CEILING: u32 = 2;
-    let f = fixture_with(Mode::Task, MockProvider::new(), |g| {
+    let f = fixture_with(MockProvider::new(), |g| {
         g.budget.max_model_calls = CEILING;
         g.budget.reserve_calls_for_output = 0;
     })

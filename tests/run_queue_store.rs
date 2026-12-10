@@ -23,7 +23,6 @@ fn queued_run(created_at: OffsetDateTime) -> (Run, Goal) {
         run_id: run_id.clone(),
         revision: 0,
         question: "why do these measurements disagree".into(),
-        mode: Mode::Task,
         deliverables: vec!["report".into()],
         inputs: vec![],
         scope: None,
@@ -335,7 +334,7 @@ async fn the_sweep_fixture_is_consistent_with_the_queue() {
     // A fixture run created the engine way (state `running`, no queue entry)
     // is exactly the shape of a run predating the queue: it has no live
     // entry until something enqueues it.
-    let f = common::fixture(Mode::Task, uruk::provider::MockProvider::new()).await;
+    let f = common::fixture(uruk::provider::MockProvider::new()).await;
     assert_eq!(f.store.queue_status(&f.run_id).await.unwrap(), None);
     assert!(f.store.enqueue_run(&f.run_id).await.unwrap());
     assert_eq!(

@@ -22,7 +22,7 @@ const report = {
     goal: { question: "why do these measurements disagree" },
     counts: { items: 7, sources: 1 },
     usage: { model_calls: 19, tokens: 16361, cost_usd: null, cost_note: "cost unknown" },
-    prompts: [{ id: "task.synthesis", hash: "500b13ed" }],
+    prompts: [{ id: "meta.deliverable", hash: "500b13ed" }],
   },
   top_finding_ids: ["item_1", "item_2"],
   research_records: records,
@@ -65,7 +65,7 @@ describe("AgentReportView", () => {
     // What is not a tile is still listed, including why cost is unknown.
     const manifest = collection("Manifest");
     expect(manifest).toHaveTextContent("usage.cost_notecost unknown");
-    expect(manifest).toHaveTextContent("task.synthesis");
+    expect(manifest).toHaveTextContent("meta.deliverable");
   });
 
   it("shows a collection ten records at a time, closed until asked for", () => {

@@ -6,12 +6,12 @@ use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use tower::ServiceExt;
 use uruk::provider::MockProvider;
-use uruk::records::{Mode, StopCondition};
+use uruk::records::StopCondition;
 use uruk::web::{AppState, WebConfig, router};
 
 #[tokio::test]
 async fn snapshot_exposes_the_brief_permissions_and_plan_stops_without_private_paths() {
-    let f = common::fixture_owned(Mode::Campaign, MockProvider::new(), common::BROWSER_TOKEN).await;
+    let f = common::fixture_owned(MockProvider::new(), common::BROWSER_TOKEN).await;
     let mut goal = f.goal.clone();
     goal.rubric.preferences = vec!["Prefer replication".into()];
     goal.rubric.attributes = vec!["Testability".into()];

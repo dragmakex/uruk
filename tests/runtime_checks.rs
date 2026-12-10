@@ -101,9 +101,9 @@ async fn check_1_concurrency_limits_hold() {
 async fn check_2_new_evidence_changes_what_is_scheduled_and_runs() {
     let provider = MockProvider::new()
         .rule(anchor::RANKING_PAIRWISE, ranking_json("win_1"))
-        .rule(anchor::TASK_SYNTHESIS, synthesis_json())
+        .rule(anchor::META_DELIVERABLE, synthesis_json())
         .default_reply(review_json("plausible", "reviewed again", false));
-    let f = fixture(Mode::Campaign, provider).await;
+    let f = fixture(provider).await;
     let a = seed_item(&f, "candidate A").await;
     let b = seed_item(&f, "candidate B").await;
     for item in [&a, &b] {
@@ -215,9 +215,9 @@ async fn check_3_restart_does_not_duplicate_records() {
             anchor::GENERATION_LITERATURE,
             hypothesis_json("Drift", "drift explains it"),
         )
-        .rule(anchor::TASK_SYNTHESIS, synthesis_json())
+        .rule(anchor::META_DELIVERABLE, synthesis_json())
         .default_reply(review_json("plausible", "x", false));
-    let f = fixture(Mode::Campaign, provider).await;
+    let f = fixture(provider).await;
     seed_source(&f, "a", "Study A").await;
 
     // The scheduler's own identity for this work in round 0.
@@ -373,7 +373,7 @@ async fn check_3_restart_does_not_duplicate_records() {
 /// rather than blindly retried.
 #[tokio::test]
 async fn check_3b_uncertain_external_effects_are_surfaced() {
-    let f = fixture(Mode::Task, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let task = pending_task(&f, Role::Tool, "exec", vec![]);
     f.store.enqueue_task(&task, None).await.unwrap();
     f.store.claim_task(&task.id).await.unwrap();
@@ -398,7 +398,7 @@ async fn check_3b_uncertain_external_effects_are_surfaced() {
 /// failing.
 #[tokio::test]
 async fn check_3c_cross_process_writers_queue() {
-    let f = fixture(Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let other = Store::open(f.dir.path().join(".uruk/state.sqlite"))
         .await
         .unwrap();
@@ -430,7 +430,7 @@ async fn check_3c_cross_process_writers_queue() {
 /// retaining labelled partial outputs.
 #[tokio::test]
 async fn check_5_cancellation_reaches_children() {
-    let f = fixture(Mode::Campaign, MockProvider::new().default_reply("{}")).await;
+    let f = fixture(MockProvider::new().default_reply("{}")).await;
     let cancel = CancellationToken::new();
     let ctx = context(&f, cancel.clone());
 
@@ -468,7 +468,7 @@ async fn check_5b_cancellation_terminates_subprocess() {
         return;
     }
 
-    let f = fixture(Mode::Task, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let cancel = CancellationToken::new();
 
     let permissions = Permissions {
@@ -523,7 +523,7 @@ async fn stop_request_is_observed_by_a_running_scheduler() {
     let provider = MockProvider::new()
         .default_reply(review_json("plausible", "slow review", false))
         .with_delay(Duration::from_millis(400));
-    let f = fixture_with(Mode::Campaign, provider, |g| g.budget.max_iterations = 20).await;
+    let f = fixture_with(provider, |g| g.budget.max_iterations = 20).await;
     for i in 0..4 {
         seed_item(&f, &format!("candidate {i}")).await;
     }
@@ -574,15 +574,15 @@ async fn stop_request_is_observed_by_a_running_scheduler() {
 async fn failed_work_is_charged_and_not_re_proposed() {
     let provider = MockProvider::new()
         .fail_first(1)
-        .rule(anchor::TASK_SYNTHESIS, synthesis_json())
+        .rule(anchor::META_DELIVERABLE, synthesis_json())
         .default_reply(review_json("plausible", "fine", false));
-    // Task mode with a review-only plan: the review is the first and only
-    // call in flight, so the injected fault lands on it.
-    let f = fixture_with(Mode::Task, provider, |g| {
+    // The fault lands on whichever call goes out first: the review of the
+    // seeded candidate or the round's first generation.
+    let f = fixture_with(provider, |g| {
         g.question = "assess this candidate".into();
     })
     .await;
-    let item = seed_item(&f, "candidate").await;
+    seed_item(&f, "candidate").await;
 
     let summary = Scheduler::new(
         f.store.clone(),
@@ -600,7 +600,7 @@ async fn failed_work_is_charged_and_not_re_proposed() {
     );
     let failed: Vec<&Task> = tasks
         .iter()
-        .filter(|t| t.state == TaskState::Failed)
+        .filter(|t| t.failure == Some(FailureKind::Provider))
         .collect();
     assert_eq!(
         failed.len(),
@@ -608,8 +608,7 @@ async fn failed_work_is_charged_and_not_re_proposed() {
         "the one injected fault fails one task: {summary:?}"
     );
     let failed = failed[0];
-    assert_eq!(failed.role, Role::Reflection);
-    assert_eq!(failed.input_refs, vec![item.id.0.clone()]);
+    assert_eq!(failed.state, TaskState::Failed, "{failed:?}");
     assert!(
         failed
             .error
@@ -617,7 +616,6 @@ async fn failed_work_is_charged_and_not_re_proposed() {
             .is_some_and(|e| e.contains("mock provider refused")),
         "the provider's message is kept verbatim: {failed:?}"
     );
-    assert_eq!(failed.failure, Some(FailureKind::Provider), "{failed:?}");
     assert!(
         !tasks.iter().any(|t| {
             t.id != failed.id
@@ -641,7 +639,7 @@ async fn failed_work_is_charged_and_not_re_proposed() {
 /// a provider or external workflow service, under the project directory.
 #[tokio::test]
 async fn check_6_report_exports_without_a_provider() {
-    let f = fixture(Mode::Task, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let item = seed_item(&f, "candidate").await;
     seed_source(&f, "study-a", "We observed a 23% increase.").await;
 
@@ -730,7 +728,7 @@ async fn check_6_report_exports_without_a_provider() {
 /// labelled partial report without another model call.
 #[tokio::test]
 async fn partial_completion_preserves_evidence() {
-    let f = fixture(Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let _item = seed_item(&f, "candidate").await;
 
     f.store
@@ -758,98 +756,6 @@ async fn partial_completion_preserves_evidence() {
     );
 }
 
-/// The scheduler drives a task-mode run to a deliverable without a tournament.
-#[tokio::test]
-async fn scheduler_completes_a_task_run() {
-    let provider = MockProvider::new()
-        .rule(anchor::TASK_SYNTHESIS, synthesis_json())
-        .default_reply(review_json("plausible", "needs replication", false));
-
-    let f = fixture(Mode::Task, provider).await;
-    seed_source(&f, "study-a", "We observed a 23% increase (p=0.03).").await;
-
-    let scheduler = Scheduler::new(
-        f.store.clone(),
-        f.provider.clone(),
-        SchedulerConfig {
-            limits: ConcurrencyLimits::new(2, 1),
-            ..Default::default()
-        },
-    );
-
-    let summary = scheduler.run(&f.run_id).await.unwrap();
-    assert_eq!(summary.state, RunState::Completed, "{summary:?}");
-    assert_eq!(
-        summary.matches, 0,
-        "a literature task must not generate a tournament (SPEC §13)"
-    );
-    assert!(
-        summary.items >= 1,
-        "the deliverable should be recorded: {summary:?}"
-    );
-    assert_eq!(summary.tasks_failed, 0, "{summary:?}");
-}
-
-/// In task mode with generation, research work runs first, the deliverable
-/// is scheduled last, and the deliverable is never itself reviewed.
-#[tokio::test]
-async fn task_mode_delivers_last_and_never_reviews_the_deliverable() {
-    let provider = MockProvider::new()
-        .rule(
-            anchor::GENERATION_LITERATURE,
-            hypothesis_json("Drift", "drift explains it"),
-        )
-        .rule(anchor::TASK_SYNTHESIS, synthesis_json())
-        .default_reply(review_json("plausible", "unchecked assumption", false));
-    let f = fixture_with(Mode::Task, provider, |g| {
-        g.question = "propose hypotheses for why these measurements disagree".into();
-    })
-    .await;
-
-    let summary = Scheduler::new(
-        f.store.clone(),
-        f.provider.clone(),
-        SchedulerConfig::default(),
-    )
-    .run(&f.run_id)
-    .await
-    .unwrap();
-    assert_eq!(summary.state, RunState::Completed, "{summary:?}");
-    assert_eq!(summary.tasks_failed, 0, "{summary:?}");
-
-    let tasks = f.store.list_tasks(&f.run_id).await.unwrap();
-    let generated = tasks
-        .iter()
-        .filter(|t| t.role == Role::Generation && t.state == TaskState::Completed)
-        .count();
-    assert!(
-        (1..=supervisor::TASK_CANDIDATE_CAP).contains(&generated),
-        "task mode generates a bounded number of candidates: {generated}"
-    );
-    let deliverable = tasks
-        .iter()
-        .find(|t| t.strategy == "deliverable")
-        .expect("deliverable produced");
-    assert!(
-        tasks.iter().all(|t| t.created_at <= deliverable.created_at),
-        "the deliverable must come after generation and review"
-    );
-    let items = f.store.list_items(&f.run_id).await.unwrap();
-    let synthesis: Vec<_> = items
-        .iter()
-        .filter(|i| i.kind == ItemKind::Synthesis)
-        .map(|i| i.id.0.clone())
-        .collect();
-    assert_eq!(synthesis.len(), 1);
-    assert!(
-        !tasks
-            .iter()
-            .any(|t| t.role == Role::Reflection
-                && t.input_refs.iter().any(|r| synthesis.contains(r))),
-        "the deliverable is not a candidate and must not be reviewed"
-    );
-}
-
 /// A debate stops at its cap without fabricating a winner (SPEC §6, §13).
 #[tokio::test]
 async fn debate_stops_at_the_cap_without_fabricating() {
@@ -860,11 +766,7 @@ async fn debate_stops_at_the_cap_without_fabricating() {
     })
     .to_string();
 
-    let f = fixture(
-        Mode::Campaign,
-        MockProvider::new().default_reply(never_converges),
-    )
-    .await;
+    let f = fixture(MockProvider::new().default_reply(never_converges)).await;
     let ctx = context(&f, CancellationToken::new());
 
     let result = generation::through_debate(&ctx, 4, 3, None).await.unwrap();
@@ -893,11 +795,7 @@ async fn debate_stops_at_the_cap_without_fabricating() {
 /// A judge sees substantive reviews but never scores, Elo, or credits (§7).
 #[tokio::test]
 async fn judge_inputs_exclude_scores_and_ratings() {
-    let f = fixture(
-        Mode::Campaign,
-        MockProvider::new().default_reply(ranking_json("win_1")),
-    )
-    .await;
+    let f = fixture(MockProvider::new().default_reply(ranking_json("win_1"))).await;
 
     let a = seed_item(&f, "alpha").await;
     let b = seed_item(&f, "beta").await;

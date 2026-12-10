@@ -4,26 +4,6 @@ use super::ids::*;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-/// Operating mode (SPEC §0).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Mode {
-    /// Complete a bounded request. No mandatory hypothesis generation,
-    /// tournament, or iteration.
-    Task,
-    /// Explore an open research goal until a stopping condition holds.
-    Campaign,
-}
-
-impl Mode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Task => "task",
-            Self::Campaign => "campaign",
-        }
-    }
-}
-
 /// Preferences, attributes, and constraints, kept separate (SPEC §4.1).
 ///
 /// The 2025 preprint §3.2 / Fig. A.9 keeps these distinct, and the same plan
@@ -169,9 +149,8 @@ pub struct Goal {
     pub run_id: RunId,
     /// Revision number. This build creates only revision 0.
     pub revision: u32,
-    /// The research question or requested task.
+    /// The open research question the campaign explores.
     pub question: String,
-    pub mode: Mode,
     /// Requested deliverables.
     pub deliverables: Vec<String>,
     pub inputs: Vec<InputRef>,
@@ -196,8 +175,6 @@ pub struct Goal {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StopCondition {
-    /// The requested deliverable is satisfied.
-    DeliverableSatisfied,
     /// Every configured campaign round finished.
     RoundsCompleted,
     /// A budget limit was reached.
@@ -217,7 +194,6 @@ pub enum StopCondition {
 impl StopCondition {
     pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
-            "deliverable_satisfied" => Self::DeliverableSatisfied,
             "rounds_completed" => Self::RoundsCompleted,
             "budget_exhausted" => Self::BudgetExhausted,
             "work_exhausted" => Self::WorkExhausted,
@@ -231,7 +207,6 @@ impl StopCondition {
 
     pub fn as_str(&self) -> &'static str {
         match self {
-            Self::DeliverableSatisfied => "deliverable_satisfied",
             Self::RoundsCompleted => "rounds_completed",
             Self::BudgetExhausted => "budget_exhausted",
             Self::WorkExhausted => "work_exhausted",

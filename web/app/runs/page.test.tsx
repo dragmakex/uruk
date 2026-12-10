@@ -14,7 +14,6 @@ function run(overrides: Partial<RunOverview> = {}): RunOverview {
     stop_condition: null,
     iterations: 0,
     question: "a question",
-    mode: "task",
     created_at: "2026-10-04T14:00:00Z",
     updated_at: "2026-10-04T14:00:00Z",
     queue_position: null,

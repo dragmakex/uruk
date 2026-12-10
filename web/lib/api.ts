@@ -23,7 +23,6 @@ import {
   parsePassagePage,
   parseReport,
   parseRunPage,
-  parseRunPreview,
   parseRunSnapshot,
   parseSourceDetail,
   parseSourcePassageHits,
@@ -45,7 +44,6 @@ import type {
   PageRequest,
   ReportView,
   RunPage,
-  RunPreview,
   RunSnapshot,
   SourceDetail,
   SourcePassageHit,
@@ -380,19 +378,6 @@ export async function startRun(input: StartRunInput): Promise<string> {
     body: JSON.stringify(input),
   });
   return parseStartedRun(body);
-}
-
-/**
- * Validate and plan a start without creating anything: the same payload
- * as [`startRun`] sent with `dry_run: true`.
- */
-export async function previewRun(input: StartRunInput): Promise<RunPreview> {
-  const body = await request("/api/runs", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ ...input, dry_run: true }),
-  });
-  return parseRunPreview(body);
 }
 
 /**

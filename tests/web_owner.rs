@@ -17,7 +17,6 @@ use http_body_util::BodyExt;
 use std::sync::Arc;
 use tower::ServiceExt;
 use uruk::provider::MockProvider;
-use uruk::records::Mode;
 use uruk::web::{AppState, WebConfig, router};
 
 /// A valid-format browser token: 64 lowercase hex characters (256 bits).
@@ -424,7 +423,7 @@ mod owner_isolation {
         // Seed a CLI-style run with a source: no owner record exists, so no
         // web visitor may see the source in the library.
         let (app, fixture) = {
-            let fixture = common::fixture(Mode::Task, MockProvider::new()).await;
+            let fixture = common::fixture(MockProvider::new()).await;
             let state = AppState::new(
                 fixture.store.clone(),
                 fixture.provider.clone(),
@@ -453,7 +452,7 @@ mod cli_runs_stay_closed {
 
     #[tokio::test]
     async fn runs_without_an_owner_record_are_invisible_and_unreadable() {
-        let fixture = common::fixture(Mode::Task, MockProvider::new()).await;
+        let fixture = common::fixture(MockProvider::new()).await;
         let state = AppState::new(
             fixture.store.clone(),
             fixture.provider.clone(),

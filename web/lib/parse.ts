@@ -39,7 +39,6 @@ import type {
   ReportView,
   RunMeta,
   RunOverview,
-  RunPreview,
   RunSnapshot,
   RunState,
   SourceDetail,
@@ -214,7 +213,6 @@ function parseGoal(value: unknown, path: string): GoalView {
   const permissions = record(r.permissions, `${path}.permissions`);
   return {
     question: str(r.question, `${path}.question`),
-    mode: str(r.mode, `${path}.mode`),
     revision: num(r.revision, `${path}.revision`),
     deliverables: strArray(r.deliverables, `${path}.deliverables`),
     rubric: {
@@ -397,7 +395,6 @@ function parseRunOverview(value: unknown, path: string): RunOverview {
     stop_condition: strOrNull(o.stop_condition, `${path}.stop_condition`),
     iterations: num(o.iterations, `${path}.iterations`),
     question: str(o.question, `${path}.question`),
-    mode: str(o.mode, `${path}.mode`),
     created_at: str(o.created_at, `${path}.created_at`),
     updated_at: str(o.updated_at, `${path}.updated_at`),
     queue_position: numOrNullRequired(o, "queue_position", path),
@@ -809,42 +806,6 @@ export function parseUploads(value: unknown): UploadView[] {
   return array(r.uploads, "uploads").map((v, i) =>
     parseUploadView(v, `uploads[${i}]`),
   );
-}
-
-/** Validate the `dry_run: true` response of `POST /api/runs`. */
-export function parseRunPreview(value: unknown): RunPreview {
-  const r = record(value, "preview response");
-  const plan = record(r.plan, "preview.plan");
-  const permissions = record(r.permissions, "preview.permissions");
-  const budget = record(r.budget, "preview.budget");
-  return {
-    plan: {
-      roles: strArray(plan.roles, "preview.plan.roles"),
-      methods: strArray(plan.methods, "preview.plan.methods"),
-      rationale: str(plan.rationale, "preview.plan.rationale"),
-    },
-    inputs: strArray(r.inputs, "preview.inputs"),
-    permissions: {
-      network: bool(permissions.network, "preview.permissions.network"),
-      execute: bool(permissions.execute, "preview.permissions.execute"),
-      allowed_tools: strArray(
-        permissions.allowed_tools,
-        "preview.permissions.allowed_tools",
-      ),
-    },
-    budget: {
-      max_model_calls: num(budget.max_model_calls, "preview.budget.max_model_calls"),
-      max_iterations: num(budget.max_iterations, "preview.budget.max_iterations"),
-      max_debate_turns: num(
-        budget.max_debate_turns,
-        "preview.budget.max_debate_turns",
-      ),
-      max_acquisitions: num(
-        budget.max_acquisitions,
-        "preview.budget.max_acquisitions",
-      ),
-    },
-  };
 }
 
 /** Validate the `POST /api/runs` success payload. */

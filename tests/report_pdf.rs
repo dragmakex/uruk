@@ -8,7 +8,7 @@
 mod common;
 
 use uruk::provider::MockProvider;
-use uruk::records::{Mode, RunState};
+use uruk::records::RunState;
 use uruk::report::{self, REPORT_SECTIONS, REPORT_TEMPLATE_VERSION, render_report_pdf};
 
 /// Section headings must appear in `text` in template order, each exactly
@@ -29,7 +29,7 @@ fn assert_sections_in_order(text: &str) {
 
 #[tokio::test]
 async fn completed_run_report_follows_the_canonical_template() {
-    let f = common::fixture(Mode::Task, MockProvider::new()).await;
+    let f = common::fixture(MockProvider::new()).await;
     f.store
         .set_run_state(&f.run_id, RunState::Completed, None)
         .await
@@ -57,7 +57,7 @@ async fn partial_run_report_keeps_the_same_sections_and_is_labelled() {
     // The fixture run is still `running`: exporting now is the crash /
     // budget-exhaustion path, and the contract (SPEC §11) is a clearly
     // labelled partial report with the full section skeleton.
-    let f = common::fixture(Mode::Task, MockProvider::new()).await;
+    let f = common::fixture(MockProvider::new()).await;
 
     let export = report::export_run(&f.store, &f.run_id).await.unwrap();
     assert!(export.partial);
@@ -74,7 +74,7 @@ async fn partial_run_report_keeps_the_same_sections_and_is_labelled() {
 
 #[tokio::test]
 async fn template_version_is_recorded_in_the_manifest() {
-    let f = common::fixture(Mode::Task, MockProvider::new()).await;
+    let f = common::fixture(MockProvider::new()).await;
     let export = report::export_run(&f.store, &f.run_id).await.unwrap();
     let manifest: serde_json::Value = serde_json::from_str(
         &tokio::fs::read_to_string(export.dir.join("manifest.json"))
@@ -90,7 +90,7 @@ async fn template_version_is_recorded_in_the_manifest() {
 
 #[tokio::test]
 async fn export_writes_a_pdf_twin_of_the_markdown() {
-    let f = common::fixture(Mode::Task, MockProvider::new()).await;
+    let f = common::fixture(MockProvider::new()).await;
     let export = report::export_run(&f.store, &f.run_id).await.unwrap();
 
     assert!(export.files.contains(&"REPORT.md".to_string()));
@@ -120,7 +120,7 @@ async fn export_writes_a_pdf_twin_of_the_markdown() {
 
 #[tokio::test]
 async fn reexporting_unchanged_state_is_byte_for_byte_reproducible() {
-    let f = common::fixture(Mode::Task, MockProvider::new()).await;
+    let f = common::fixture(MockProvider::new()).await;
     let first = report::export_run(&f.store, &f.run_id).await.unwrap();
     let mut baseline = Vec::new();
     for name in &first.files {

@@ -47,12 +47,15 @@ function RunCard({ run }: { run: RunOverview }) {
         {run.question}
       </p>
       <p className="micro" style={{ marginTop: 6, marginBottom: 0 }}>
-        {run.mode}
-        {cardDetail(run) ? `, ${cardDetail(run)}` : ""}
-        {run.stop_condition ? `, ${run.stop_condition.replace(/_/g, " ")}` : ""}
-        {run.iterations > 0
-          ? `, ${run.iterations} round${run.iterations === 1 ? "" : "s"}`
-          : ""}
+        {[
+          cardDetail(run),
+          run.stop_condition?.replace(/_/g, " "),
+          run.iterations > 0
+            ? `${run.iterations} round${run.iterations === 1 ? "" : "s"}`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(", ")}
       </p>
     </Link>
   );

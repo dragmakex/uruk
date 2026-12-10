@@ -60,7 +60,7 @@ pub struct WebConfig {
     pub sse_poll: Duration,
     /// Per-request deadline for ordinary commands (not starts or SSE).
     pub request_timeout: Duration,
-    /// Deadline for start and preview requests, which may retrieve sources.
+    /// Deadline for start requests, which may retrieve sources.
     pub start_timeout: Duration,
     /// Request body cap; commands are small JSON documents.
     pub max_body_bytes: usize,

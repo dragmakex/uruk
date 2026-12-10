@@ -9,7 +9,6 @@ import {
   parsePassagePage,
   parseReport,
   parseRunPage,
-  parseRunPreview,
   parseRunSnapshot,
   parseSourceDetail,
   parseSourcePassageHits,
@@ -194,10 +193,9 @@ describe("parseRunPage", () => {
         {
           id: "run_1",
           state: "completed",
-          stop_condition: "deliverable_satisfied",
+          stop_condition: "rounds_completed",
           iterations: 1,
           question: "q",
-          mode: "task",
           created_at: "2026-10-04T14:00:00Z",
           updated_at: "2026-10-04T14:05:00Z",
           queue_position: null,
@@ -208,7 +206,7 @@ describe("parseRunPage", () => {
     expect(total).toBe(12);
     expect(runs).toHaveLength(1);
     expect(runs[0]?.state).toBe("completed");
-    expect(runs[0]?.stop_condition).toBe("deliverable_satisfied");
+    expect(runs[0]?.stop_condition).toBe("rounds_completed");
   });
 
   it("rejects a listing without a runs array", () => {
@@ -589,53 +587,6 @@ describe("parseUpload and parseUploads", () => {
   });
 });
 
-describe("parseRunPreview", () => {
-  const previewWire = {
-    ok: true,
-    dry_run: true,
-    plan: {
-      roles: ["generation", "reflection"],
-      methods: ["grounded hypothesis generation", "source-grounded review"],
-      rationale: "task mode uses only the necessary roles",
-    },
-    inputs: ["https://example.org/a.pdf", "notes.txt"],
-    permissions: {
-      network: true,
-      execute: false,
-      allowed_tools: ["search:arxiv"],
-    },
-    budget: {
-      max_model_calls: 200,
-      max_iterations: 10,
-      max_debate_turns: 1,
-      max_acquisitions: 8,
-    },
-  };
-
-  it("keeps the plan, inputs, permissions, and budget facts", () => {
-    const preview = parseRunPreview(previewWire);
-    expect(preview.plan.roles).toEqual(["generation", "reflection"]);
-    expect(preview.plan.rationale).toMatch(/necessary roles/);
-    expect(preview.inputs).toHaveLength(2);
-    expect(preview.permissions.network).toBe(true);
-    expect(preview.permissions.execute).toBe(false);
-    expect(preview.permissions.allowed_tools).toEqual(["search:arxiv"]);
-    expect(preview.budget.max_debate_turns).toBe(1);
-  });
-
-  it("rejects a preview without a plan", () => {
-    expect(() => parseRunPreview({ ok: true, dry_run: true })).toThrow(/plan/);
-  });
-
-  it("rejects non-boolean permissions instead of coercing", () => {
-    const bad = {
-      ...previewWire,
-      permissions: { ...previewWire.permissions, execute: "no" },
-    };
-    expect(() => parseRunPreview(bad)).toThrow(/execute/);
-  });
-});
-
 describe("queue position and provider wait on the run meta", () => {
   it("keeps a queued run's position", () => {
     const fixture = snapshotFixture() as { run: Record<string, unknown> };
@@ -705,7 +656,6 @@ describe("parseRunPage with queue facts", () => {
           stop_condition: null,
           iterations: 0,
           question: "q",
-          mode: "task",
           created_at: "2026-10-04T14:00:00Z",
           updated_at: "2026-10-04T14:00:00Z",
           queue_position: 2,
@@ -717,7 +667,6 @@ describe("parseRunPage with queue facts", () => {
           stop_condition: null,
           iterations: 0,
           question: "w",
-          mode: "task",
           created_at: "2026-10-04T14:00:00Z",
           updated_at: "2026-10-04T14:00:00Z",
           queue_position: null,

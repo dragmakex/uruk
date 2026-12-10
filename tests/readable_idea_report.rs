@@ -56,7 +56,7 @@ async fn seed_explained_idea(f: &Fixture, sources: Vec<SourceId>) -> ResearchIte
 
 #[tokio::test]
 async fn ideas_are_explained_once_before_administrative_details() {
-    let f = fixture(Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let item = seed_explained_idea(&f, vec![]).await;
     let (text, agent) = markdown(&f).await;
     let first_section = text.lines().find(|line| line.starts_with("## ")).unwrap();
@@ -116,7 +116,7 @@ async fn ideas_are_explained_once_before_administrative_details() {
 
 #[tokio::test]
 async fn the_five_ideas_follow_elo_not_creation_order() {
-    let f = fixture(Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let mut expected: Vec<(f64, ResearchItem)> = Vec::new();
     for (title, rating) in [
         ("Third", 1300.0),
@@ -166,7 +166,7 @@ async fn the_five_ideas_follow_elo_not_creation_order() {
 
 #[tokio::test]
 async fn each_idea_links_its_own_reading_with_title_access_and_no_invented_relevance() {
-    let f = fixture(Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let abstract_source = seed_source_adjusted(
         &f,
         "Reference-channel study",
@@ -232,7 +232,7 @@ async fn each_idea_links_its_own_reading_with_title_access_and_no_invented_relev
 
 #[tokio::test]
 async fn generated_reading_reasons_and_locators_survive_persistence_into_the_report() {
-    let f = fixture(Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let source = seed_source_adjusted(
         &f,
         "Reference design notes",
@@ -271,7 +271,7 @@ async fn generated_reading_reasons_and_locators_survive_persistence_into_the_rep
 
 #[tokio::test]
 async fn a_task_without_ranked_ideas_still_explains_its_observations() {
-    let f = fixture(Mode::Task, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     f.store
         .insert_evidence(&Evidence {
             id: EvidenceId::new(),
@@ -301,7 +301,7 @@ async fn a_task_without_ranked_ideas_still_explains_its_observations() {
 
 #[tokio::test]
 async fn synthesis_claims_use_readable_source_titles_instead_of_internal_ids() {
-    let f = fixture(Mode::Task, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let source = seed_source_adjusted(&f, "Measurement guide", "Synthetic guide.", |s| {
         s.origin = Origin::Url("https://example.org/measurement-guide".into());
     })
@@ -327,7 +327,7 @@ async fn synthesis_claims_use_readable_source_titles_instead_of_internal_ids() {
 
 #[tokio::test]
 async fn ranked_ideas_do_not_repeat_a_technical_or_out_of_order_synthesis() {
-    let f = fixture(Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let idea = seed_explained_idea(&f, vec![]).await;
     let content = "AUDIT-ONLY-SYNTHESIS: an unranked recap with falsifiers and changes";
     let synthesis = ResearchItem {
@@ -373,7 +373,7 @@ fn idea_and_synthesis_prompts_request_explanations_for_humans() {
         "generation.debate",
         "evolution.feasibility",
         "evolution.analogy",
-        "task.synthesis",
+        "meta.deliverable",
     ] {
         let template = registry.get(id).unwrap();
         assert!(
@@ -393,7 +393,7 @@ fn idea_and_synthesis_prompts_request_explanations_for_humans() {
 
 #[tokio::test]
 async fn missing_reading_and_unsafe_source_urls_are_not_fabricated_or_activated() {
-    let f = fixture(Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let source = seed_source_adjusted(&f, "Unsafe [label]", "Synthetic text fixture.", |s| {
         s.origin = Origin::Url("javascript:alert(1)".into());
         s.access = AccessLevel::Unavailable;

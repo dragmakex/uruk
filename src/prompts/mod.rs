@@ -26,6 +26,6 @@ pub mod ids {
     pub const META_REVIEW: &str = "meta.review";
     pub const META_OVERVIEW: &str = "meta.overview";
     pub const PROXIMITY_SIMILARITY: &str = "proximity.similarity";
-    pub const TASK_SYNTHESIS: &str = "task.synthesis";
+    pub const META_DELIVERABLE: &str = "meta.deliverable";
     pub const SEARCH_PLAN_QUERIES: &str = "search.plan_queries";
 }

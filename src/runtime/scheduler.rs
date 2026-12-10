@@ -256,16 +256,6 @@ impl Scheduler {
                 .await?;
             let iteration = self.store.bump_iteration(run_id).await?;
             self.snapshot(run_id, iteration).await?;
-
-            if goal.mode == Mode::Task && self.deliverable_done(run_id).await? {
-                // Task mode runs the work its plan requires, then stops; it
-                // does not iterate looking for more (SPEC §6).
-                let remaining = self.store.ready_tasks(run_id, 1).await?;
-                if remaining.is_empty() {
-                    stop_condition = StopCondition::DeliverableSatisfied;
-                    break;
-                }
-            }
         }
 
         // The final deliverable draws on the output reserve and runs only if

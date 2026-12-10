@@ -15,21 +15,18 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tower::ServiceExt;
 use uruk::provider::{MockProvider, ProbeBackoff};
-use uruk::records::{Mode, RunId, RunState, TaskState};
+use uruk::records::{RunId, RunState, TaskState};
 use uruk::runtime::{Scheduler, SchedulerConfig};
 use uruk::store::Store;
 use uruk::web::{AppState, WebConfig, router};
 
-/// A provider scripted for a short task run, with a fast probe schedule so
-/// an outage test does not wait on real backoff.
+/// A provider scripted for every campaign template, with a fast probe
+/// schedule so an outage test does not wait on real backoff.
 fn scripted_provider() -> MockProvider {
-    MockProvider::new()
-        .rule("Requested deliverable:", common::synthesis_json())
-        .default_reply(common::review_json("inconclusive", "mock run", false))
-        .with_probe_backoff(ProbeBackoff::new(
-            Duration::from_millis(5),
-            Duration::from_millis(20),
-        ))
+    common::campaign_provider("src_none").with_probe_backoff(ProbeBackoff::new(
+        Duration::from_millis(5),
+        Duration::from_millis(20),
+    ))
 }
 
 async fn app_over(store: &Store, provider: Arc<MockProvider>) -> (axum::Router, AppState) {
@@ -93,7 +90,7 @@ async fn start(app: &axum::Router, goal: &str) -> RunId {
         .clone()
         .oneshot(post_json(
             "/api/runs",
-            serde_json::json!({"goal": goal, "mode": "task", "ranking": "simple"}),
+            serde_json::json!({"goal": goal, "ranking": "simple"}),
         ))
         .await
         .unwrap();
@@ -387,10 +384,11 @@ async fn stop_works_promptly_for_queued_and_provider_waiting_runs() {
 #[tokio::test]
 async fn a_run_with_an_old_start_time_still_completes() {
     let provider = scripted_provider();
-    let f = common::fixture_with(Mode::Task, provider, |g| {
+    let f = common::fixture_with(provider, |g| {
         g.question = "assess this candidate".into();
         g.budget.max_model_calls = 6;
         g.budget.reserve_calls_for_output = 1;
+        g.budget.max_iterations = 1;
     })
     .await;
     common::seed_item(&f, "candidate").await;
@@ -413,10 +411,11 @@ async fn a_run_with_an_old_start_time_still_completes() {
 async fn waiting_for_the_provider_consumes_no_model_calls() {
     let provider = scripted_provider();
     provider.set_available(false);
-    let f = common::fixture_with(Mode::Task, provider.clone(), |g| {
+    let f = common::fixture_with(provider.clone(), |g| {
         g.question = "assess this candidate".into();
         g.budget.max_model_calls = 6;
         g.budget.reserve_calls_for_output = 1;
+        g.budget.max_iterations = 1;
     })
     .await;
     common::seed_item(&f, "candidate").await;
@@ -546,7 +545,7 @@ async fn a_restart_resumes_the_queue_in_order_with_the_interrupted_head_first() 
 
 #[tokio::test]
 async fn an_engine_run_left_running_is_enqueued_by_the_sweep_not_dispatched_directly() {
-    let fixture = common::fixture(Mode::Task, scripted_provider()).await;
+    let fixture = common::fixture(scripted_provider()).await;
     let (_app, state) = app_over(&fixture.store, fixture.provider.clone()).await;
 
     let resumed = uruk::web::resume_orphaned_runs(&state).await.unwrap();
@@ -595,7 +594,6 @@ fn unprepared_run(goal_text: &str) -> (uruk::records::Run, uruk::records::Goal) 
         run_id: run_id.clone(),
         revision: 0,
         question: goal_text.into(),
-        mode: Mode::Task,
         deliverables: vec!["report".into()],
         inputs: vec![],
         scope: None,
@@ -696,7 +694,7 @@ async fn a_start_cut_off_by_the_request_timeout_leaves_no_executable_run_behind(
         .clone()
         .oneshot(post_json(
             "/api/runs",
-            serde_json::json!({"goal": "a start that times out", "mode": "task"}),
+            serde_json::json!({"goal": "a start that times out"}),
         ))
         .await
         .unwrap();
@@ -791,7 +789,7 @@ async fn a_scheduler_error_keeps_the_head_in_place_and_retries() {
 
 #[tokio::test]
 async fn the_sweep_settles_tasks_orphaned_by_a_crash_after_a_stop() {
-    let fixture = common::fixture(Mode::Task, scripted_provider()).await;
+    let fixture = common::fixture(scripted_provider()).await;
     let (_app, state) = app_over(&fixture.store, fixture.provider.clone()).await;
     let item = common::seed_item(&fixture, "candidate").await;
     let task = {
@@ -873,7 +871,7 @@ async fn start_as(app: &axum::Router, goal: &str, token: &str) -> RunId {
         .clone()
         .oneshot(post_json_as(
             "/api/runs",
-            serde_json::json!({"goal": goal, "mode": "task", "ranking": "simple"}),
+            serde_json::json!({"goal": goal, "ranking": "simple"}),
             token,
         ))
         .await

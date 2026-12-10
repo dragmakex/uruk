@@ -108,7 +108,11 @@ pub async fn task_reasoning(
     let Query(query) = query.map_err(|r| Error::validation(r.body_text()))?;
     let slice = state
         .store()
-        .task_reasoning_page(&task.run_id, &task.id, page_request(query.offset, query.limit))
+        .task_reasoning_page(
+            &task.run_id,
+            &task.id,
+            page_request(query.offset, query.limit),
+        )
         .await?;
     let Json(mut body) = paged("reasoning", slice.records, &slice.page);
     body["task"] = serde_json::json!({
@@ -129,39 +133,18 @@ pub async fn start_run(
         Ok(json) => json,
         Err(rejection) => return rejection_to_error(rejection),
     };
-    match create_or_preview(&state, request, &owner).await {
-        Ok(StartOutcome::Created(run_id)) => (
+    let created = match start::validate(request) {
+        Ok(validated) => start::start_run(&state, validated, &owner).await,
+        Err(e) => Err(e),
+    };
+    match created {
+        Ok(run_id) => (
             StatusCode::CREATED,
             Json(serde_json::json!({"ok": true, "run_id": run_id.as_str()})),
         )
             .into_response(),
-        Ok(StartOutcome::Preview(preview)) => (StatusCode::OK, Json(preview)).into_response(),
         Err(e) => ApiError(e).into_response(),
     }
-}
-
-enum StartOutcome {
-    Created(RunId),
-    Preview(serde_json::Value),
-}
-
-async fn create_or_preview(
-    state: &AppState,
-    request: start::StartRunRequest,
-    owner: &crate::store::OwnerDigest,
-) -> Result<StartOutcome> {
-    let validated = start::validate(request)?;
-    if validated.dry_run {
-        // A dry run persists nothing: the serve process enqueues and
-        // executes every persisted nonterminal run, so a parked-but-created
-        // run (the CLI's dry-run shape) would execute itself later.
-        return Ok(StartOutcome::Preview(
-            start::preview(state, validated, owner).await?,
-        ));
-    }
-    Ok(StartOutcome::Created(
-        start::start_run(state, validated, owner).await?,
-    ))
 }
 
 pub async fn stop_run(

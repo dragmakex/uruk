@@ -60,7 +60,7 @@ fn pending_task(f: &Fixture, role: Role, strategy: &str) -> Task {
 #[tokio::test]
 async fn a_permanent_provider_refusal_is_final_for_the_task() {
     let provider = MockProvider::new().fail_first(u32::MAX);
-    let f = fixture_with(Mode::Task, provider, |g| {
+    let f = fixture_with(provider, |g| {
         g.question = "assess this candidate".into();
     })
     .await;
@@ -113,7 +113,7 @@ async fn a_permanent_provider_refusal_is_final_for_the_task() {
 /// prerequisite, as soon as the prerequisite fails.
 #[tokio::test]
 async fn dependents_of_a_permanently_failed_task_are_cancelled_not_left_queued() {
-    let f = fixture(Mode::Task, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let first = pending_task(&f, Role::Search, "discover");
     let mut second = pending_task(&f, Role::Search, "acquire");
     second.depends_on = vec![first.id.clone()];
@@ -165,7 +165,7 @@ async fn dependents_of_a_permanently_failed_task_are_cancelled_not_left_queued()
 #[tokio::test]
 async fn permanent_provider_refusals_are_not_re_proposed() {
     let provider = MockProvider::new().fail_first(u32::MAX);
-    let f = fixture_with(Mode::Task, provider, |g| {
+    let f = fixture_with(provider, |g| {
         g.question = "assess this candidate".into();
     })
     .await;
@@ -208,11 +208,24 @@ async fn permanent_provider_refusals_are_not_re_proposed() {
 /// work is proposed again.
 #[tokio::test]
 async fn output_failures_are_still_re_proposed() {
+    // The first initial review gets an unparseable answer; every other
+    // call of the campaign gets the reply its role asks for.
+    let first = std::sync::atomic::AtomicBool::new(true);
     let provider = MockProvider::new()
-        .push_reply("this is not the structured review that was asked for")
-        .rule(anchor::TASK_SYNTHESIS, synthesis_json())
+        .rule_with(anchor::REFLECTION_INITIAL, move |_| {
+            if first.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                "this is not the structured review that was asked for".into()
+            } else {
+                review_json("plausible", "fine", false)
+            }
+        })
+        .rule(
+            anchor::GENERATION_LITERATURE,
+            hypothesis_json("Drift", "drift explains it"),
+        )
+        .rule(anchor::META_DELIVERABLE, synthesis_json())
         .default_reply(review_json("plausible", "fine", false));
-    let f = fixture_with(Mode::Task, provider, |g| {
+    let f = fixture_with(provider, |g| {
         g.question = "assess this candidate".into();
     })
     .await;
@@ -230,8 +243,8 @@ async fn output_failures_are_still_re_proposed() {
     let tasks = f.store.list_tasks(&f.run_id).await.unwrap();
     let missed = tasks
         .iter()
-        .find(|t| t.state == TaskState::Failed)
-        .expect("the garbage reply failed one task");
+        .find(|t| t.role == Role::Reflection && t.state == TaskState::Failed)
+        .expect("the garbage reply failed the review");
     assert_eq!(missed.failure, Some(FailureKind::Output), "{missed:?}");
     assert_eq!(missed.input_refs, vec![item.id.0.clone()]);
     let same_work: Vec<&Task> = tasks
@@ -256,10 +269,10 @@ async fn output_failures_are_still_re_proposed() {
 #[tokio::test]
 async fn a_stop_during_the_final_meta_review_wins() {
     let provider = MockProvider::new()
-        .rule(anchor::TASK_SYNTHESIS, synthesis_json())
+        .rule(anchor::META_DELIVERABLE, synthesis_json())
         .default_reply(review_json("plausible", "needs work", false))
         .with_delay(Duration::from_millis(1500));
-    let f = fixture_with(Mode::Campaign, provider, |g| {
+    let f = fixture_with(provider, |g| {
         g.budget.max_iterations = 1;
     })
     .await;

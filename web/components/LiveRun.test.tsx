@@ -233,17 +233,6 @@ describe("LiveRun", () => {
     reads.mockRestore();
   });
 
-  it("heads the records without a mode pill, whatever the run's mode", () => {
-    const snapshot = parseRunSnapshot(snapshotFixture());
-    snapshot.goal.mode = "task";
-    render(<LiveRun runId={snapshot.run.id} initial={snapshot} />);
-    expect(
-      screen.getByRole("heading", { name: "Tournament & records" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByText("Bounded task")).not.toBeInTheDocument();
-    expect(screen.queryByText("Research tournament")).not.toBeInTheDocument();
-  });
-
   it("applies streamed snapshots and settles on the end event", async () => {
     render(<LiveRun runId="run_0412aa" initial={initial} />);
     const source = FakeEventSource.instances[0];
@@ -255,7 +244,7 @@ describe("LiveRun", () => {
       stats: Record<string, unknown>;
     };
     finished.run.state = "completed";
-    finished.run.stop_condition = "deliverable_satisfied";
+    finished.run.stop_condition = "rounds_completed";
 
     await act(async () => {
       source!.emit("snapshot", JSON.stringify(finished));
@@ -265,7 +254,7 @@ describe("LiveRun", () => {
     expect(
       screen.getByRole("heading", { name: "Completed" }),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/deliverable satisfied/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/rounds completed/)).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Stop" }),
     ).not.toBeInTheDocument();
@@ -281,7 +270,7 @@ describe("LiveRun", () => {
       usage: Record<string, unknown>;
     };
     finished.run.state = "completed";
-    finished.run.stop_condition = "deliverable_satisfied";
+    finished.run.stop_condition = "rounds_completed";
     const { unmount } = render(
       <LiveRun runId="run_0412aa" initial={parseRunSnapshot(finished)} />,
     );
@@ -319,7 +308,7 @@ describe("LiveRun", () => {
     const source = FakeEventSource.instances[0]!;
     const finished = snapshotFixture() as { run: Record<string, unknown> };
     finished.run.state = "completed";
-    finished.run.stop_condition = "deliverable_satisfied";
+    finished.run.stop_condition = "rounds_completed";
     await act(async () => {
       source.emit("snapshot", JSON.stringify(finished));
       source.emit("end", "{}");
@@ -452,7 +441,7 @@ describe("LiveRun queue and provider-wait states", () => {
   it("shows research time, not wall time, for a run that waited out an outage", () => {
     const finished = snapshotFixture() as { run: Record<string, unknown> };
     finished.run.state = "completed";
-    finished.run.stop_condition = "deliverable_satisfied";
+    finished.run.stop_condition = "rounds_completed";
     finished.run.started_at = "2026-10-04T14:00:05Z";
     finished.run.paused_secs = 100;
     finished.run.provider_wait = null;

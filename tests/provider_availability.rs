@@ -384,11 +384,7 @@ async fn cancellation_while_waiting_is_prompt_and_releases_the_probe() {
             Duration::from_secs(30),
         ));
     let gate = provider.upstream_gate().expect("gated");
-    let f = common::fixture(
-        uruk::records::Mode::Task,
-        uruk::provider::MockProvider::new(),
-    )
-    .await;
+    let f = common::fixture(uruk::provider::MockProvider::new()).await;
     let cancel = CancellationToken::new();
     let ctx = uruk::agents::AgentContext::new(
         f.store.clone(),

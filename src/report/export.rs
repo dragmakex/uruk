@@ -69,7 +69,6 @@ struct GoalManifest {
     id: String,
     revision: u32,
     question: String,
-    mode: String,
     deliverables: Vec<String>,
     assumptions: Vec<String>,
     input_hashes: Vec<InputHash>,
@@ -321,7 +320,6 @@ pub async fn export_run(store: &Store, run_id: &RunId) -> Result<Export> {
             id: goal.id.0.clone(),
             revision: goal.revision,
             question: goal.question.clone(),
-            mode: goal.mode.as_str().to_string(),
             deliverables: goal.deliverables.clone(),
             assumptions: goal.assumptions.clone(),
             input_hashes: sources
@@ -641,7 +639,6 @@ async fn build_report(
     // 3. Research context follows the ideas and their reading material.
     s.push_str(REPORT_SECTIONS[2]);
     s.push_str("\n\n");
-    s.push_str(&format!("- **Mode:** {}\n", goal.mode.as_str()));
     if let Some(scope) = &goal.scope {
         s.push_str(&format!("- **Scope:** {scope}\n"));
     }

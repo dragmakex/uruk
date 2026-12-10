@@ -7,12 +7,11 @@ import {
   ApiFailure,
   deleteUpload,
   fetchUploads,
-  previewRun,
   startRun,
   uploadFile,
 } from "@/lib/api";
 import { humanizeFailure, type FriendlyError } from "@/lib/errors";
-import type { RunPreview, StartRunInput, UploadView } from "@/lib/types";
+import type { StartRunInput, UploadView } from "@/lib/types";
 
 const MAX_GOAL_CHARS = 8000;
 
@@ -67,7 +66,7 @@ function formatSize(bytes: number): string {
 
 /**
  * The run specification form: the full safe configuration `POST
- * /api/runs` accepts — goal, mode, ranking, rubric guidance, budgets,
+ * /api/runs` accepts — goal, ranking, rubric guidance, budgets,
  * source URLs, owner-bound file uploads, and the explicit network and
  * literature-search grants. Nothing here can name a server path or grant
  * execution; those capabilities do not exist on the web surface.
@@ -97,7 +96,6 @@ export function RunForm() {
   };
 
   const [goal, setGoal] = useState("");
-  const [mode, setMode] = useState<"task" | "campaign">("campaign");
   const [ranking, setRanking] = useState<"simple" | "tournament">("simple");
   const [debateTurns, setDebateTurns] = useState(String(BUDGETS.debateTurns.fallback));
   const [profile, setProfile] = useState("");
@@ -119,9 +117,8 @@ export function RunForm() {
   const [connectors, setConnectors] = useState<string[]>(
     CONNECTORS.map((c) => c.value),
   );
-  const [busy, setBusy] = useState<"start" | "preview" | null>(null);
+  const [busy, setBusy] = useState<"start" | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<RunPreview | null>(null);
   const [apiError, setApiError] = useState<FriendlyError | null>(null);
 
   useEffect(() => {
@@ -180,7 +177,7 @@ export function RunForm() {
 
     const input: StartRunInput = {
       goal: question,
-      mode,
+      // The web starts campaigns only: the full iterative discovery loop.
       ranking,
       max_model_calls: budget.modelCalls as number,
       max_iterations: budget.iterations as number,
@@ -238,7 +235,6 @@ export function RunForm() {
     event.preventDefault();
     if (uploading || busy !== null) return;
     setApiError(null);
-    setPreview(null);
     const input = buildInput();
     if (input === null) return;
     setBusy("start");
@@ -247,22 +243,6 @@ export function RunForm() {
       router.push(`/runs/${encodeURIComponent(runId)}`);
     } catch (e) {
       setApiError(humanizeFailure(e));
-      setBusy(null);
-    }
-  }
-
-  async function onPreview() {
-    if (uploading || busy !== null) return;
-    setApiError(null);
-    setPreview(null);
-    const input = buildInput();
-    if (input === null) return;
-    setBusy("preview");
-    try {
-      setPreview(await previewRun(input));
-    } catch (e) {
-      setApiError(humanizeFailure(e));
-    } finally {
       setBusy(null);
     }
   }
@@ -403,43 +383,6 @@ export function RunForm() {
               aria-invalid={goalInvalid}
               aria-describedby={goalInvalid ? ids.formError : undefined}
             />
-          </div>
-
-          <div className="panel-section">
-            <fieldset className="bare-fieldset">
-              <legend className="section-label">Mode</legend>
-              <div className="choice-grid" role="presentation">
-                <label className={`choice${mode === "campaign" ? " is-selected" : ""}`}>
-                  <input
-                    type="radio"
-                    name="mode"
-                    value="campaign"
-                    checked={mode === "campaign"}
-                    onChange={() => setMode("campaign")}
-                  />
-                  <span className="choice-mark" aria-hidden="true" />
-                  <span className="choice-name">Campaign</span>
-                  <span className="choice-desc">
-                    Iterative discovery loop: generate, review, rank, refine until the
-                    budget or the goal is met.
-                  </span>
-                </label>
-                <label className={`choice${mode === "task" ? " is-selected" : ""}`}>
-                  <input
-                    type="radio"
-                    name="mode"
-                    value="task"
-                    checked={mode === "task"}
-                    onChange={() => setMode("task")}
-                  />
-                  <span className="choice-mark" aria-hidden="true" />
-                  <span className="choice-name">Task</span>
-                  <span className="choice-desc">
-                    One pass with only the necessary roles. For bounded questions.
-                  </span>
-                </label>
-              </div>
-            </fieldset>
           </div>
 
           <div className="panel-section">
@@ -684,14 +627,6 @@ export function RunForm() {
 
       <div className="panel-foot">
         <Button
-          variant="outline"
-          size="md"
-          onClick={onPreview}
-          disabled={busy !== null || uploading}
-        >
-          {busy === "preview" ? "Previewing" : "Preview plan"}
-        </Button>
-        <Button
           type="submit"
           variant="primary"
           size="md"
@@ -700,37 +635,6 @@ export function RunForm() {
           {busy === "start" ? "Starting run" : "Start research"}
         </Button>
       </div>
-
-      {preview !== null && (
-        <div className="panel-section preview-box" aria-label="Plan preview">
-          <span className="section-label">Plan preview</span>
-          <dl className="preview-grid">
-            <dt className="micro">Roles</dt>
-            <dd>{preview.plan.roles.join(", ")}</dd>
-            <dt className="micro">Methods</dt>
-            <dd>{preview.plan.methods.join("; ")}</dd>
-            <dt className="micro">Rationale</dt>
-            <dd>{preview.plan.rationale}</dd>
-            <dt className="micro">Inputs</dt>
-            <dd>{preview.inputs.length > 0 ? preview.inputs.join(", ") : "none"}</dd>
-            <dt className="micro">Permissions</dt>
-            <dd>
-              network {preview.permissions.network ? "on" : "off"} · execution
-              never
-              {preview.permissions.allowed_tools.length > 0 &&
-                ` · ${preview.permissions.allowed_tools.join(", ")}`}
-            </dd>
-            <dt className="micro">Budget</dt>
-            <dd>
-              {preview.budget.max_model_calls} calls ·{" "}
-              {preview.budget.max_iterations} rounds ·{" "}
-              {preview.budget.max_debate_turns} debate turns ·{" "}
-              {preview.budget.max_acquisitions} acquisitions
-            </dd>
-          </dl>
-          <p className="micro">Nothing was created. Start research to run this plan.</p>
-        </div>
-      )}
 
       {apiError !== null && (
         <div className="panel-section" role="alert">

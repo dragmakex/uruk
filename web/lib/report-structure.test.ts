@@ -95,7 +95,7 @@ No readable source reference was recorded for this idea. No reading list has bee
 
 ## 3. Question, scope, and work performed
 
-- **Mode:** campaign
+- **Scope:** soils
 
 ## 4. Methods, uncertainty, and limitations
 

@@ -13,7 +13,7 @@ use time::OffsetDateTime;
 use tower::ServiceExt;
 use uruk::provider::MockProvider;
 use uruk::records::{
-    ContentHash, CostActual, CostReservation, Mode, Role, RunState, SCHEMA_VERSION, Task, TaskId,
+    ContentHash, CostActual, CostReservation, Role, RunState, SCHEMA_VERSION, Task, TaskId,
     TaskState,
 };
 use uruk::web::{AppState, WebConfig, router};
@@ -22,8 +22,8 @@ use uruk::web::{AppState, WebConfig, router};
 /// the fixture that seeded it. The fixture run is owned by the browser
 /// behind [`common::BROWSER_TOKEN`], which [`get`] and [`post_json`]
 /// present; cross-browser isolation itself is covered in `web_owner.rs`.
-async fn seeded_app(mode: Mode) -> (axum::Router, common::Fixture) {
-    let fixture = common::fixture_owned(mode, MockProvider::new(), common::BROWSER_TOKEN).await;
+async fn seeded_app() -> (axum::Router, common::Fixture) {
+    let fixture = common::fixture_owned(MockProvider::new(), common::BROWSER_TOKEN).await;
     let state = AppState::new(
         fixture.store.clone(),
         fixture.provider.clone(),
@@ -100,7 +100,7 @@ async fn run_listing_is_empty_for_a_fresh_project() {
 
 #[tokio::test]
 async fn run_listing_includes_goal_and_state() {
-    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let (app, fixture) = seeded_app().await;
     let response = app.oneshot(get("/api/runs")).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let body = body_json(response).await;
@@ -109,7 +109,6 @@ async fn run_listing_includes_goal_and_state() {
     assert_eq!(runs[0]["id"], fixture.run_id.as_str());
     assert_eq!(runs[0]["state"], "running");
     assert_eq!(runs[0]["question"], fixture.goal.question);
-    assert_eq!(runs[0]["mode"], "campaign");
 }
 
 #[tokio::test]
@@ -135,7 +134,7 @@ async fn unknown_route_returns_json_not_found() {
 
 #[tokio::test]
 async fn run_snapshot_reports_goal_plan_agents_and_budget_facts() {
-    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let (app, fixture) = seeded_app().await;
     let uri = format!("/api/runs/{}", fixture.run_id);
     let response = app.oneshot(get(&uri)).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
@@ -207,7 +206,7 @@ fn pending_generation_task(fixture: &common::Fixture) -> Task {
 
 #[tokio::test]
 async fn run_snapshot_counts_each_roles_starts_and_committed_records() {
-    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let (app, fixture) = seeded_app().await;
     let task = pending_generation_task(&fixture);
     fixture.store.enqueue_task(&task, None).await.unwrap();
     assert!(fixture.store.claim_task(&task.id).await.unwrap());
@@ -283,7 +282,7 @@ async fn log_provider_reply(
 
 #[tokio::test]
 async fn task_reasoning_returns_the_owned_tasks_provider_trace() {
-    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let (app, fixture) = seeded_app().await;
     let task = pending_generation_task(&fixture);
     fixture.store.enqueue_task(&task, None).await.unwrap();
     log_provider_reply(
@@ -310,7 +309,7 @@ async fn task_reasoning_returns_the_owned_tasks_provider_trace() {
 
 #[tokio::test]
 async fn task_reasoning_pages_newest_first_and_counts_only_replies_with_reasoning() {
-    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let (app, fixture) = seeded_app().await;
     let task = pending_generation_task(&fixture);
     fixture.store.enqueue_task(&task, None).await.unwrap();
     for (log_id, started_at, reasoning) in [
@@ -318,7 +317,14 @@ async fn task_reasoning_pages_newest_first_and_counts_only_replies_with_reasonin
         ("log_silent", "2026-11-06T10:01:00Z", None),
         ("log_latest", "2026-11-06T10:02:00Z", Some("latest thought")),
     ] {
-        log_provider_reply(&fixture, &task, log_id, started_at, provider_reply(reasoning)).await;
+        log_provider_reply(
+            &fixture,
+            &task,
+            log_id,
+            started_at,
+            provider_reply(reasoning),
+        )
+        .await;
     }
 
     let uri = format!("/api/runs/{}/tasks/{}/reasoning", fixture.run_id, task.id);
@@ -329,7 +335,10 @@ async fn task_reasoning_pages_newest_first_and_counts_only_replies_with_reasonin
     };
 
     let newest = body_json(page("?offset=0&limit=1").await).await;
-    assert_eq!(newest["total"], 2, "the reply without reasoning is no trace");
+    assert_eq!(
+        newest["total"], 2,
+        "the reply without reasoning is no trace"
+    );
     assert_eq!(newest["reasoning"].as_array().unwrap().len(), 1);
     assert_eq!(newest["reasoning"][0]["content"], "latest thought");
 
@@ -341,7 +350,7 @@ async fn task_reasoning_pages_newest_first_and_counts_only_replies_with_reasonin
 
 #[tokio::test]
 async fn last_finished_follows_time_order_where_rfc3339_trims_trailing_zeros() {
-    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let (app, fixture) = seeded_app().await;
     // ".65" is the earlier instant, yet "…05.65Z" sorts after "…05.652Z" as
     // text, and it is also the later-created task.
     for (strategy, finished_at) in [
@@ -385,10 +394,14 @@ async fn last_finished_follows_time_order_where_rfc3339_trims_trailing_zeros() {
 
 #[tokio::test]
 async fn run_listing_pages_and_filters_by_state() {
-    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let (app, fixture) = seeded_app().await;
     let list = |query: &'static str| {
         let app = app.clone();
-        async move { app.oneshot(get(&format!("/api/runs{query}"))).await.unwrap() }
+        async move {
+            app.oneshot(get(&format!("/api/runs{query}")))
+                .await
+                .unwrap()
+        }
     };
 
     let running = body_json(list("?state=running&offset=0&limit=1").await).await;
@@ -406,7 +419,7 @@ async fn run_listing_pages_and_filters_by_state() {
 
 #[tokio::test]
 async fn source_listings_return_only_the_requested_page() {
-    let (app, fixture) = seeded_app(Mode::Task).await;
+    let (app, fixture) = seeded_app().await;
     for name in ["source-a", "source-b", "source-c"] {
         common::seed_source(&fixture, name, "text").await;
     }
@@ -424,7 +437,7 @@ async fn source_listings_return_only_the_requested_page() {
 
 #[tokio::test]
 async fn run_snapshot_ranks_items_by_rating_and_counts_reviews() {
-    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let (app, fixture) = seeded_app().await;
 
     let low = common::seed_item(&fixture, "Low-rated candidate").await;
     let high = common::seed_item(&fixture, "High-rated candidate").await;
@@ -485,7 +498,7 @@ async fn run_snapshot_ranks_items_by_rating_and_counts_reviews() {
 
 #[tokio::test]
 async fn tournament_feed_reports_each_match_with_its_rating_movement() {
-    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let (app, fixture) = seeded_app().await;
     let first = common::seed_item(&fixture, "Alpha candidate").await;
     let second = common::seed_item(&fixture, "Beta candidate").await;
     let plan_id = fixture.plan.id.clone();
@@ -555,7 +568,7 @@ async fn tournament_feed_reports_each_match_with_its_rating_movement() {
 
 #[tokio::test]
 async fn tournament_feed_is_empty_for_a_run_with_no_matches() {
-    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let (app, fixture) = seeded_app().await;
     let uri = format!("/api/runs/{}/tournament", fixture.run_id);
     let response = app.oneshot(get(&uri)).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
@@ -566,7 +579,7 @@ async fn tournament_feed_is_empty_for_a_run_with_no_matches() {
 
 #[tokio::test]
 async fn stop_marks_the_run_cancelled_and_records_the_decision() {
-    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let (app, fixture) = seeded_app().await;
     let uri = format!("/api/runs/{}/stop", fixture.run_id);
     let response = app
         .clone()
@@ -604,10 +617,7 @@ async fn stop_of_an_unknown_run_is_not_found() {
 async fn start_run_rejects_an_empty_goal() {
     let (app, _dir) = empty_app().await;
     let response = app
-        .oneshot(post_json(
-            "/api/runs",
-            serde_json::json!({"goal": "   ", "mode": "campaign"}),
-        ))
+        .oneshot(post_json("/api/runs", serde_json::json!({"goal": "   "})))
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
@@ -617,21 +627,18 @@ async fn start_run_rejects_an_empty_goal() {
 }
 
 #[tokio::test]
-async fn start_run_rejects_unknown_mode_and_ranking() {
+async fn start_run_rejects_an_unknown_ranking() {
     let (app, _dir) = empty_app().await;
-    for payload in [
-        serde_json::json!({"goal": "a real question", "mode": "swarm"}),
-        serde_json::json!({"goal": "a real question", "ranking": "elaborate"}),
-    ] {
-        let response = app
-            .clone()
-            .oneshot(post_json("/api/runs", payload))
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-        let body = body_json(response).await;
-        assert_eq!(body["kind"], "validation");
-    }
+    let response = app
+        .oneshot(post_json(
+            "/api/runs",
+            serde_json::json!({"goal": "a real question", "ranking": "elaborate"}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let body = body_json(response).await;
+    assert_eq!(body["kind"], "validation");
 }
 
 #[tokio::test]
@@ -678,7 +685,6 @@ async fn start_run_creates_and_dispatches_a_run_to_completion() {
             "/api/runs",
             serde_json::json!({
                 "goal": "compare the two supplied approaches",
-                "mode": "task",
                 "ranking": "simple",
             }),
         ))
@@ -735,7 +741,7 @@ async fn start_run_creates_and_dispatches_a_run_to_completion() {
 
 #[tokio::test]
 async fn report_of_an_unexported_run_is_not_found() {
-    let (app, fixture) = seeded_app(Mode::Task).await;
+    let (app, fixture) = seeded_app().await;
     let uri = format!("/api/runs/{}/report", fixture.run_id);
     let response = app.oneshot(get(&uri)).await.unwrap();
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
@@ -745,7 +751,7 @@ async fn report_of_an_unexported_run_is_not_found() {
 
 #[tokio::test]
 async fn sources_and_library_list_seeded_sources() {
-    let (app, fixture) = seeded_app(Mode::Task).await;
+    let (app, fixture) = seeded_app().await;
     let source = common::seed_source(&fixture, "paper-a", "measured effect text").await;
 
     let uri = format!("/api/runs/{}/sources", fixture.run_id);
@@ -767,7 +773,7 @@ async fn sources_and_library_list_seeded_sources() {
 
 #[tokio::test]
 async fn passages_route_returns_hits_for_indexed_text() {
-    let (app, fixture) = seeded_app(Mode::Task).await;
+    let (app, fixture) = seeded_app().await;
     let source = common::seed_source(&fixture, "paper-b", "thermal drift dominates").await;
     fixture
         .store
@@ -794,7 +800,7 @@ async fn passages_route_returns_hits_for_indexed_text() {
 
 #[tokio::test]
 async fn sse_emits_an_initial_snapshot_event_immediately() {
-    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let (app, fixture) = seeded_app().await;
     let uri = format!("/api/runs/{}/events", fixture.run_id);
     let response = app.oneshot(get(&uri)).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
@@ -835,7 +841,7 @@ async fn sse_emits_an_initial_snapshot_event_immediately() {
 
 #[tokio::test]
 async fn sse_settles_with_an_end_event_once_the_run_is_terminal() {
-    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let (app, fixture) = seeded_app().await;
     fixture
         .store
         .set_run_state(
@@ -888,13 +894,13 @@ async fn responses_carry_a_request_id() {
 
 #[tokio::test]
 async fn stop_of_a_finished_run_is_a_validation_error() {
-    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let (app, fixture) = seeded_app().await;
     fixture
         .store
         .set_run_state(
             &fixture.run_id,
             RunState::Completed,
-            Some(uruk::records::StopCondition::DeliverableSatisfied),
+            Some(uruk::records::StopCondition::RoundsCompleted),
         )
         .await
         .unwrap();
@@ -964,11 +970,11 @@ async fn starts_use_their_own_bounded_timeout() {
     let response = router(state)
         .oneshot(post_json(
             "/api/runs",
-            serde_json::json!({"goal": "preview me", "dry_run": true}),
+            serde_json::json!({"goal": "start under the start deadline"}),
         ))
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.status(), StatusCode::CREATED);
 
     let dir = tempfile::tempdir().expect("tempdir");
     let store = uruk::store::Store::open(dir.path().join(".uruk/state.sqlite"))
@@ -1010,20 +1016,19 @@ async fn a_maximum_sized_valid_start_body_is_accepted() {
         "attributes": list,
         "constraints": list,
         "input_urls": urls,
-        "allow_network": true,
-        "dry_run": true
+        "allow_network": true
     });
     assert!(
         body.to_string().len() > 64 * 1024,
         "exercises the raised cap"
     );
     let response = app.oneshot(post_json("/api/runs", body)).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.status(), StatusCode::CREATED);
 }
 
 #[tokio::test]
 async fn an_unparsable_passages_query_is_a_json_validation_error() {
-    let (app, fixture) = seeded_app(Mode::Task).await;
+    let (app, fixture) = seeded_app().await;
     let uri = format!("/api/runs/{}/passages?q=x&limit=abc", fixture.run_id);
     let response = app.oneshot(get(&uri)).await.unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
@@ -1071,7 +1076,7 @@ async fn interrupted_runs_resume_when_the_server_starts() {
     let provider = MockProvider::new()
         .rule("Requested deliverable:", common::synthesis_json())
         .default_reply(common::review_json("inconclusive", "mock resume", false));
-    let fixture = common::fixture(Mode::Task, provider).await;
+    let fixture = common::fixture(provider).await;
     let state = AppState::new(
         fixture.store.clone(),
         fixture.provider.clone(),
@@ -1129,7 +1134,7 @@ fn header<'r>(response: &'r axum::response::Response, name: &str) -> &'r str {
 
 #[tokio::test]
 async fn report_pdf_download_carries_pdf_headers_and_magic() {
-    let (app, fixture) = seeded_app(Mode::Task).await;
+    let (app, fixture) = seeded_app().await;
     uruk::report::export_run(&fixture.store, &fixture.run_id)
         .await
         .unwrap();
@@ -1158,7 +1163,7 @@ async fn report_pdf_download_carries_pdf_headers_and_magic() {
 
 #[tokio::test]
 async fn report_pdf_of_an_unexported_run_is_not_found() {
-    let (app, fixture) = seeded_app(Mode::Task).await;
+    let (app, fixture) = seeded_app().await;
     let response = app
         .oneshot(get(&format!("/api/runs/{}/report.pdf", fixture.run_id)))
         .await
@@ -1172,7 +1177,7 @@ async fn report_pdf_of_an_unexported_run_is_not_found() {
 async fn report_pdf_is_derived_on_demand_for_markdown_only_exports() {
     // Runs exported before the PDF twin existed have only REPORT.md on
     // disk; the route derives the same deterministic bytes on demand.
-    let (app, fixture) = seeded_app(Mode::Task).await;
+    let (app, fixture) = seeded_app().await;
     uruk::report::export_run(&fixture.store, &fixture.run_id)
         .await
         .unwrap();
@@ -1196,7 +1201,7 @@ async fn report_pdf_is_derived_on_demand_for_markdown_only_exports() {
 
 #[tokio::test]
 async fn report_pdf_never_serves_a_stale_or_tampered_twin() {
-    let (app, fixture) = seeded_app(Mode::Task).await;
+    let (app, fixture) = seeded_app().await;
     uruk::report::export_run(&fixture.store, &fixture.run_id)
         .await
         .unwrap();
@@ -1224,7 +1229,7 @@ async fn report_pdf_never_serves_a_stale_or_tampered_twin() {
 
 #[tokio::test]
 async fn report_markdown_download_serves_the_exact_canonical_bytes() {
-    let (app, fixture) = seeded_app(Mode::Task).await;
+    let (app, fixture) = seeded_app().await;
     uruk::report::export_run(&fixture.store, &fixture.run_id)
         .await
         .unwrap();
@@ -1257,7 +1262,7 @@ async fn report_markdown_download_serves_the_exact_canonical_bytes() {
 
 #[tokio::test]
 async fn report_markdown_download_of_an_unexported_run_is_not_found() {
-    let (app, fixture) = seeded_app(Mode::Task).await;
+    let (app, fixture) = seeded_app().await;
     let response = app
         .oneshot(get(&format!("/api/runs/{}/report.md", fixture.run_id)))
         .await
@@ -1269,7 +1274,7 @@ async fn report_markdown_download_of_an_unexported_run_is_not_found() {
 
 #[tokio::test]
 async fn agent_report_download_serves_the_exact_export_with_private_headers() {
-    let (app, fixture) = seeded_app(Mode::Task).await;
+    let (app, fixture) = seeded_app().await;
     uruk::report::export_run(&fixture.store, &fixture.run_id)
         .await
         .unwrap();
@@ -1295,7 +1300,7 @@ async fn agent_report_download_serves_the_exact_export_with_private_headers() {
 
 #[tokio::test]
 async fn agent_report_of_an_unexported_run_is_not_found() {
-    let (app, fixture) = seeded_app(Mode::Task).await;
+    let (app, fixture) = seeded_app().await;
     let response = app
         .oneshot(get(&format!("/api/runs/{}/report.json", fixture.run_id)))
         .await
@@ -1327,7 +1332,7 @@ async fn report_download_ids_cannot_traverse_outside_the_runs_directory() {
 
 #[tokio::test]
 async fn candidate_history_answers_from_that_candidate_side_of_each_match() {
-    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let (app, fixture) = seeded_app().await;
     let alpha = common::seed_item(&fixture, "Alpha candidate").await;
     let beta = common::seed_item(&fixture, "Beta candidate").await;
     let gamma = common::seed_item(&fixture, "Gamma candidate").await;
@@ -1426,7 +1431,7 @@ async fn candidate_history_answers_from_that_candidate_side_of_each_match() {
 
 #[tokio::test]
 async fn candidate_history_for_a_candidate_with_no_matches_says_nothing() {
-    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let (app, fixture) = seeded_app().await;
     let lone = common::seed_item(&fixture, "Unfought candidate").await;
     let uri = format!(
         "/api/runs/{}/items/{}/matches",
@@ -1446,8 +1451,8 @@ async fn candidate_history_for_a_candidate_with_no_matches_says_nothing() {
 
 #[tokio::test]
 async fn candidate_history_does_not_answer_for_another_runs_candidate() {
-    let (app, fixture) = seeded_app(Mode::Campaign).await;
-    let (_, other) = seeded_app(Mode::Campaign).await;
+    let (app, fixture) = seeded_app().await;
+    let (_, other) = seeded_app().await;
     let theirs = common::seed_item(&other, "Their candidate").await;
 
     let uri = format!(
@@ -1462,7 +1467,7 @@ async fn candidate_history_does_not_answer_for_another_runs_candidate() {
 
 #[tokio::test]
 async fn decisions_ledger_lists_who_decided_what_and_why_in_order() {
-    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let (app, fixture) = seeded_app().await;
     let task = Task {
         id: TaskId::new(),
         schema_version: SCHEMA_VERSION,
@@ -1558,7 +1563,7 @@ async fn decisions_ledger_lists_who_decided_what_and_why_in_order() {
 
 #[tokio::test]
 async fn decisions_ledger_is_empty_for_a_run_that_decided_nothing() {
-    let (app, fixture) = seeded_app(Mode::Campaign).await;
+    let (app, fixture) = seeded_app().await;
     let uri = format!("/api/runs/{}/decisions", fixture.run_id);
     let response = app.oneshot(get(&uri)).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
@@ -1568,8 +1573,8 @@ async fn decisions_ledger_is_empty_for_a_run_that_decided_nothing() {
 
 #[tokio::test]
 async fn decisions_ledger_does_not_answer_for_another_runs_id() {
-    let (app, _fixture) = seeded_app(Mode::Campaign).await;
-    let (_, other) = seeded_app(Mode::Campaign).await;
+    let (app, _fixture) = seeded_app().await;
+    let (_, other) = seeded_app().await;
     let uri = format!("/api/runs/{}/decisions", other.run_id);
     let response = app.oneshot(get(&uri)).await.unwrap();
     assert_eq!(response.status(), StatusCode::NOT_FOUND);

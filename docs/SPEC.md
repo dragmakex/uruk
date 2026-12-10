@@ -61,7 +61,7 @@ The following architecture references are to the 2026 article; the corresponding
 | Proximity and meta-review | Organize related ideas and feed recurring critiques into subsequent work | Methods, Proximity and Meta-review agents |
 | Tools and private research material | Ground work in literature, supplied sources, databases, and specialized tools | Methods, “Tool use in Co-Scientist” |
 
-**Urukai extensions:** task mode, non-hypothesis deliverables, explicit evidence provenance, computational execution and result ingestion, reproducibility records, domain profiles, Rust-native execution, and an optional later research market.
+**Urukai extensions:** non-hypothesis deliverables, explicit evidence provenance, computational execution and result ingestion, reproducibility records, domain profiles, Rust-native execution, and an optional later research market.
 
 Rust is Urukai's implementation requirement, not a requirement of either paper. Neither prescribes a research-credit market or establishes autonomous laboratory validation. The 2026 Code availability section identifies Python as the implementation language and says the full source is not public. Its referenced Supplementary Notes 8 and 9 are not included in `coscientist.pdf`; however, the supplied 2025 preprint includes **eight example prompts** in Appendix A.2, Figures A.1–A.8 (pp. 40–46), reproduced in §15. These examples are not a complete system prompt library or executable implementation.
 
@@ -131,7 +131,7 @@ Researcher-supplied scripts, notebooks, existing scientific binaries, and remote
 
 A goal records:
 
-- Research question or requested task; mode (`task` or `campaign`); requested deliverables.
+- Research question; requested deliverables.
 - Source references: files, PDFs, URLs, datasets, code, images, observations, or existing project records. A repository and source list are both optional.
 - Scope, exclusions, known facts, assumptions, and practical constraints, kept distinguishable.
 - Evaluation rubric and acceptance criteria appropriate to the requested work.
@@ -195,7 +195,7 @@ Citation requirements:
 
 ## 5. Core roles
 
-Retain the paper's Supervisor and six specialized roles. They are logical responsibilities with versioned strategies, not seven permanently running processes. One bounded task may use one or two roles; campaigns use the full feedback system as needed.
+Retain the paper's Supervisor and six specialized roles. They are logical responsibilities with versioned strategies, not seven permanently running processes. Every run is a campaign that uses the full feedback system as needed.
 
 ### Supervisor
 
@@ -270,17 +270,9 @@ Keep the hypothesis prompts specific to discovery/proposal work. Literature-only
 
 ## 6. Execution and research lifecycle
 
-### Task mode
+### Campaigns
 
-```text
-Interpret request → select necessary work → run/review → deliver artifact + limitations
-```
-
-Examples: Reflection can critique a supplied protocol directly; Meta-review can synthesize a supplied evidence set; an allowlisted analysis can execute and then undergo Reflection. No discovery loop is inserted merely to exercise all roles.
-
-### Campaign mode
-
-The conceptual loop is:
+Every run is a campaign. The conceptual loop is:
 
 ```text
 Ground / generate → reflect → compare → evolve → meta-review → next research work
@@ -309,7 +301,7 @@ External experiments may take days or weeks: export the protocol, park the depen
 - Reserve model-call capacity for in-flight work and final output before admitting more tasks. Nested tool teams share the parent model-call budget; they cannot mint a new one.
 - Charge what was served; wait out what was not. One completion is one logical model call, claimed before its first send; a transient provider failure (a connect, send, or response transport error, including completion timeouts; or a 408, 425, 429, or 5xx) is waited out by the provider adapter behind one availability gate per upstream — one half-open probe at a time, capped backoff, `Retry-After` honored — bounded only by cancellation, never by an attempt count. The sends it repeats are audited, not charged, so an outage cannot exhaust the call budget. The configured completion timeout bounds each send, not the logical call: expiry enters the same recovery gate and exponential backoff. Repeating a timed-out send can duplicate provider-side computation and incur unknown cost; this is an explicit availability-first policy. A permanent refusal is terminal for the work at once. Do not retry negative scientific results until they look positive.
 - Mark unavailable optional capabilities and choose a permitted alternative, or return a partial result. Never imply the missing check passed.
-- Stop when the task deliverable is satisfied, active model-work limits are reached, permitted work is exhausted, or the researcher cancels. A campaign continues while useful work and model-call capacity remain; unchanged adjacent research snapshots alone never justify stopping, because acquisition and prerequisite batches may not change those counters. Check queued tasks and fresh proposals before declaring work exhausted.
+- Stop when every configured campaign round finishes, active model-work limits are reached, permitted work is exhausted, or the researcher cancels. A campaign continues while useful work and model-call capacity remain; unchanged adjacent research snapshots alone never justify stopping, because acquisition and prerequisite batches may not change those counters. Check queued tasks and fresh proposals before declaring work exhausted.
 - Cancellation stops admission, requests cancellation of attached work, and terminates owned subprocesses after a bounded grace period. Late results retain their cancellation context.
 - Always preserve completed evidence and generate a status/partial-output manifest without needing another paid model call. Final Meta-review runs only if permitted and budgeted; report when it was skipped.
 
@@ -452,7 +444,7 @@ Implemented interface:
 ```text
 uruk serve [--bind <addr>] [--project <dir>]   # the only command
 
-POST /api/runs                      # start a run: goal, mode, ranking, rubric, budgets
+POST /api/runs                      # start a run: goal, ranking, rubric, budgets
 GET  /api/runs                      # this browser's runs
 GET  /api/runs/{id}                 # complete run snapshot
 GET  /api/runs/{id}/events          # live snapshots over SSE
@@ -508,7 +500,7 @@ Writing/grant/manuscript tasks use only recorded sources and results. Never inve
 ### First usable version
 
 1. Establish one Rust Cargo package with shared records, SQLite persistence, and the minimal Tokio runtime. Pass the recovery/cancellation checks in §9 with mock agents/tools.
-2. Add source/artifact ingestion, grounded task mode, basic Reflection/Meta-review, versioned prompt rendering/validation, and the Rust report exporter.
+2. Add source/artifact ingestion, basic Reflection/Meta-review, versioned prompt rendering/validation, and the Rust report exporter.
 3. Add the campaign roles and adapted §15 strategies, bounded adaptive scheduling/debates, Proximity, evidence-aware comparisons, immutable Evolution, and feedback.
 4. Add an allowlisted local computational tool and reproducibility/result ingestion. External experimental results can be supplied manually.
 5. Add literature search (implemented in the engine, opt-in via the search grants; not yet reachable from the web surface): local FTS5 passage retrieval over every ingested text artifact, federated discovery against the free scholarly APIs (OpenAlex, Crossref, arXiv), RRF fusion with DOI/arXiv/PMID/title-fingerprint dedup, and open-access acquisition through the ordinary ingestion pipeline, resolved locally from discovery data (arXiv PDF → OpenAlex `best_oa_location`/`oa_url`), with the audit trail (verbatim queries, per-connector ranks and raw-response hashes in each work record, unavailable works) persisted and reported. Unpaywall and PubMed/PMC are not implemented.
@@ -523,8 +515,8 @@ Use Rust unit/integration tests with small deterministic fixtures, temporary SQL
 
 | Scenario | Acceptance |
 |---|---|
-| Literature-only task | Given local papers and no repo or execution tools, produce a cited comparison without generating a tournament or claiming access to unavailable text |
-| Critique-only task | Review a supplied protocol without requiring Generation; distinguish reviewer concerns from observed evidence |
+| Literature sources | Given local papers and no repo or execution tools, produce a cited report without claiming access to unavailable text |
+| Reviewer concerns | Review a supplied protocol; distinguish reviewer concerns from observed evidence |
 | Prompt contracts | All eight published examples have source mappings; adapted templates bind required fields, validate output types, and retain prompt/model/input provenance |
 | Observation review | A fixture with non-discriminating observations returns neutral; a missing-piece label alone cannot become Supported; proposed disproof requires claim-relevant evidence |
 | Bounded debate | Generation and Ranking stop at the configured cap (never more than 10 model contributions); incomplete discussion does not fabricate a final winner |
@@ -535,7 +527,7 @@ Use Rust unit/integration tests with small deterministic fixtures, temporary SQL
 | Tournament integrity | Elo updates once per match, draws behave correctly, insufficient evidence causes no update, and different runs or rubrics do not share a cohort |
 | Run control | Researcher-supplied inputs survive restart; a stop is durable, cancels attached work, and preserves a labelled partial report |
 | Runtime containment | Concurrency and model-work limits hold, cancellation reaches children, unpermitted tools cannot execute, uncertain side effects are not blindly retried |
-| Domain independence | A literature task and a computational fixture use the same core records; a missing scientific tool is reported as unavailable, not a scientific result |
+| Domain independence | A literature run and a computational fixture use the same core records; a missing scientific tool is reported as unavailable, not a scientific result |
 | Rust implementation | Build and run the complete application without a Node/Python orchestration service; external research tools are optional capabilities |
 | Partial completion | Model-work exhaustion or a crash preserves completed evidence and permits a clearly labelled report without another model call |
 

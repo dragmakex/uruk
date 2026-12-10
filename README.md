@@ -11,7 +11,7 @@ specialized roles (Generation, Reflection, Ranking, Evolution, Proximity,
 Meta-review) over durable, immutable research records. The research
 architecture follows Gottweis et al., *Towards an AI co-scientist* (2025) and
 *Accelerating scientific discovery with Co-Scientist* (2026); the Rust-native
-runtime, evidence provenance model, and task mode are Urukai extensions.
+runtime and evidence provenance model are Urukai extensions.
 
 The name joins Uruk, the city of Gilgamesh — where writing and record-keeping
 began, and where, the epic says, the Seven Sages laid the foundations — with AI.
@@ -21,7 +21,7 @@ began, and where, the epic says, the Seven Sages laid the foundations — with A
 The v1 delivery order in SPEC §13 is implemented and exercised end to end by
 the test suite: records and SQLite persistence, the Tokio runtime with the
 §9.2 recovery and §9.3 cancellation guarantees, source ingestion from local
-files, PDFs, and URLs, task and campaign modes, all six roles scheduled by the
+files, PDFs, and URLs, research campaigns with all six roles scheduled by the
 Supervisor, the eight adapted prompt templates, contained execution with
 reproducibility records, an OpenAI-compatible HTTP provider, the web API,
 and the report exporter.
@@ -122,7 +122,7 @@ contract in [docs/WEB.md](docs/WEB.md)):
 curl -c jar -b jar -X POST localhost:7913/api/runs \
      -H 'content-type: application/json' \
      -d '{"goal": "Find competing explanations for this anomaly",
-          "mode": "campaign", "ranking": "tournament"}'
+          "ranking": "tournament"}'
 curl -b jar localhost:7913/api/runs                      # this browser's runs
 curl -b jar localhost:7913/api/runs/<id>                 # live snapshot
 curl -b jar -X POST localhost:7913/api/runs/<id>/stop    # durable stop request

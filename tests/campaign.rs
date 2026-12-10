@@ -1,4 +1,4 @@
-//! Campaign mode end to end (SPEC §6, §13 "Discovery campaign").
+//! Campaigns end to end (SPEC §6, §13 "Discovery campaign").
 
 mod common;
 
@@ -13,7 +13,7 @@ use uruk::runtime::{ConcurrencyLimits, Scheduler, SchedulerConfig};
 /// budget and stopping on a recorded condition.
 #[tokio::test]
 async fn campaign_runs_the_discovery_loop() {
-    let f = fixture_with(Mode::Campaign, MockProvider::new(), |g| {
+    let f = fixture_with(MockProvider::new(), |g| {
         g.budget.max_iterations = 12;
         g.budget.max_model_calls = 120;
     })
@@ -220,7 +220,7 @@ async fn campaign_runs_the_discovery_loop() {
 /// resume, those snapshots must not prevent the next review/generation round.
 #[tokio::test]
 async fn unchanged_snapshots_do_not_end_a_campaign_with_useful_work() {
-    let f = fixture_with(Mode::Campaign, MockProvider::new(), |g| {
+    let f = fixture_with(MockProvider::new(), |g| {
         g.budget.max_iterations = 10;
         g.budget.max_model_calls = 300;
     })
@@ -272,9 +272,8 @@ async fn unchanged_snapshots_do_not_end_a_campaign_with_useful_work() {
 #[tokio::test]
 async fn campaign_stops_at_its_budget_and_delivers_from_the_reserve() {
     let f = fixture_with(
-        Mode::Campaign,
         MockProvider::new()
-            .rule(anchor::TASK_SYNTHESIS, synthesis_json())
+            .rule(anchor::META_DELIVERABLE, synthesis_json())
             .default_reply(review_json("plausible", "needs work", false)),
         |g| {
             g.budget.max_model_calls = 6;
@@ -325,7 +324,6 @@ async fn campaign_stops_at_its_budget_and_delivers_from_the_reserve() {
 #[tokio::test]
 async fn skipped_final_output_is_recorded() {
     let f = fixture_with(
-        Mode::Campaign,
         MockProvider::new().default_reply(review_json("plausible", "needs work", false)),
         |g| {
             g.budget.max_model_calls = 2;
@@ -389,14 +387,10 @@ async fn project_lock_admits_one_scheduler() {
 /// or evolution.
 #[tokio::test]
 async fn report_methods_reflect_completed_work_not_the_plan() {
-    let f = fixture_with(
-        Mode::Campaign,
-        MockProvider::new().default_reply("this is not JSON"),
-        |g| {
-            g.budget.max_model_calls = 6;
-            g.budget.max_iterations = 2;
-        },
-    )
+    let f = fixture_with(MockProvider::new().default_reply("this is not JSON"), |g| {
+        g.budget.max_model_calls = 6;
+        g.budget.max_iterations = 2;
+    })
     .await;
     let summary = Scheduler::new(
         f.store.clone(),

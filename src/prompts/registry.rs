@@ -83,7 +83,7 @@ const TEMPLATES: &[TemplateDef] = templates![
     ids::REFLECTION_SIMULATION => ("reflection.simulation.md", None),
     ids::META_OVERVIEW => ("meta.overview.md", None),
     ids::PROXIMITY_SIMILARITY => ("proximity.similarity.md", None),
-    ids::TASK_SYNTHESIS => ("task.synthesis.md", None),
+    ids::META_DELIVERABLE => ("meta.deliverable.md", None),
     ids::SEARCH_PLAN_QUERIES => ("search.plan_queries.md", None),
 ];
 
@@ -176,7 +176,7 @@ mod tests {
             ids::REFLECTION_SIMULATION,
             ids::PROXIMITY_SIMILARITY,
             ids::META_OVERVIEW,
-            ids::TASK_SYNTHESIS,
+            ids::META_DELIVERABLE,
             ids::SEARCH_PLAN_QUERIES,
         ] {
             let t = reg.get(id).unwrap();

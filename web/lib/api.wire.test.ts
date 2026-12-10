@@ -2,11 +2,10 @@
 /**
  * Wire shapes of the write-side API client: uploads travel as raw bytes
  * with the file name in the query string (never as a path), deletes hit
- * the id-scoped route, and a preview is the same start payload with
- * `dry_run: true`.
+ * the id-scoped route, and a start posts exactly the form's payload.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { deleteUpload, previewRun, startRun, uploadFile } from "./api";
+import { deleteUpload, startRun, uploadFile } from "./api";
 
 interface SeenRequest {
   url: string;
@@ -85,42 +84,17 @@ describe("deleteUpload", () => {
   });
 });
 
-describe("previewRun", () => {
-  it("posts the start payload with dry_run set and parses the preview", async () => {
-    const seen = stubFetch(200, {
-      ok: true,
-      dry_run: true,
-      plan: { roles: ["generation"], methods: ["m"], rationale: "r" },
-      inputs: [],
-      permissions: { network: false, execute: false, allowed_tools: [] },
-      budget: {
-        max_model_calls: 200,
-        max_iterations: 10,
-        max_debate_turns: 1,
-        max_acquisitions: 8,
-      },
-    });
-
-    const preview = await previewRun({
-      goal: "q",
-      mode: "task",
-      ranking: "simple",
-    });
-
+describe("startRun", () => {
+  it("posts the start payload as given", async () => {
+    const seen = stubFetch(201, { ok: true, run_id: "run_1" });
+    await expect(
+      startRun({ goal: "q", ranking: "simple" }),
+    ).resolves.toBe("run_1");
     expect(seen[0]?.url).toBe("http://127.0.0.1:7913/api/runs");
     expect(seen[0]?.method).toBe("POST");
-    expect(JSON.parse(String(seen[0]?.body))).toMatchObject({
+    expect(JSON.parse(String(seen[0]?.body))).toEqual({
       goal: "q",
-      dry_run: true,
+      ranking: "simple",
     });
-    expect(preview.plan.roles).toEqual(["generation"]);
-  });
-});
-
-describe("startRun", () => {
-  it("never sets dry_run on a real start", async () => {
-    const seen = stubFetch(201, { ok: true, run_id: "run_1" });
-    await startRun({ goal: "q", mode: "campaign", ranking: "simple" });
-    expect(JSON.parse(String(seen[0]?.body))).not.toHaveProperty("dry_run");
   });
 });

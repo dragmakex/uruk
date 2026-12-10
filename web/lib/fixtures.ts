@@ -17,7 +17,6 @@ export function snapshotFixture(): unknown {
     },
     goal: {
       question: "Which mechanisms could explain acquired resistance?",
-      mode: "campaign",
       revision: 0,
       deliverables: ["research report"],
       rubric: { preferences: [], attributes: [], constraints: [], acceptance: [] },

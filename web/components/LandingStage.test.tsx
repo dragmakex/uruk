@@ -37,7 +37,6 @@ function overview(id: string, state: string, updatedAt: string) {
     stop_condition: null,
     iterations: 1,
     question: `Question of ${id}`,
-    mode: "campaign",
     created_at: "2026-12-01T10:00:00Z",
     updated_at: updatedAt,
     queue_position: null,

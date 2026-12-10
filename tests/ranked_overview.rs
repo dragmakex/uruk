@@ -7,7 +7,7 @@ use uruk::web::view::run_snapshot;
 
 #[tokio::test]
 async fn overview_compares_to_the_previous_round_in_the_same_rubric() {
-    let f = fixture(Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let item = seed_item(&f, "Measured candidate").await;
     f.store.ensure_rating(&item.id, &f.plan.id).await.unwrap();
     let ratings = f.store.leaderboard(&f.run_id, &f.plan.id).await.unwrap();
@@ -43,7 +43,7 @@ async fn overview_compares_to_the_previous_round_in_the_same_rubric() {
 
 #[tokio::test]
 async fn legacy_checkpoints_do_not_invent_round_movement() {
-    let f = fixture(Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     f.store
         .insert_snapshot(
             &f.run_id,

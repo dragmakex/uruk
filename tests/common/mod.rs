@@ -38,7 +38,7 @@ pub mod anchor {
     pub const PROXIMITY: &str = "genuinely the same proposal";
     pub const META_REVIEW: &str = "qualitative synthesis";
     pub const META_OVERVIEW: &str = "periodic overview";
-    pub const TASK_SYNTHESIS: &str = "Requested deliverable:";
+    pub const META_DELIVERABLE: &str = "Requested deliverable:";
     pub const SEARCH_PLAN_QUERIES: &str = "planning literature search queries";
 }
 
@@ -284,7 +284,7 @@ pub fn observation_neutral_json(source_id: &str) -> String {
     .to_string()
 }
 
-/// A synthesis reply matching the `task.synthesis` contract.
+/// A synthesis reply matching the `meta.deliverable` contract.
 pub fn synthesis_json() -> String {
     serde_json::json!({
         "title": "Comparison of the supplied studies",
@@ -346,12 +346,12 @@ pub fn campaign_provider(source_id: &str) -> MockProvider {
         .rule(anchor::PROXIMITY, proximity_json())
         .rule(anchor::META_REVIEW, meta_review_json())
         .rule(anchor::META_OVERVIEW, overview_json())
-        .rule(anchor::TASK_SYNTHESIS, synthesis_json())
+        .rule(anchor::META_DELIVERABLE, synthesis_json())
 }
 
 /// Build a fixture with a real on-disk store, so restart can be exercised.
-pub async fn fixture(mode: Mode, provider: MockProvider) -> Fixture {
-    fixture_with(mode, provider, |_| {}).await
+pub async fn fixture(provider: MockProvider) -> Fixture {
+    fixture_with(provider, |_| {}).await
 }
 
 /// The browser token the web tests present as "this browser". Any 64
@@ -361,23 +361,18 @@ pub const BROWSER_TOKEN: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 
 /// Build a fixture whose run is owned by the browser behind `token`, the
 /// way a web-created run would be.
-pub async fn fixture_owned(mode: Mode, provider: MockProvider, token: &str) -> Fixture {
+pub async fn fixture_owned(provider: MockProvider, token: &str) -> Fixture {
     let owner = uruk::store::OwnerDigest::from_token(token);
-    build_fixture(mode, provider, Some(&owner), |_| {}).await
+    build_fixture(provider, Some(&owner), |_| {}).await
 }
 
 /// Build a fixture, adjusting the goal before it is persisted. The run has
 /// no owner record, like a CLI-created run.
-pub async fn fixture_with(
-    mode: Mode,
-    provider: MockProvider,
-    adjust: impl FnOnce(&mut Goal),
-) -> Fixture {
-    build_fixture(mode, provider, None, adjust).await
+pub async fn fixture_with(provider: MockProvider, adjust: impl FnOnce(&mut Goal)) -> Fixture {
+    build_fixture(provider, None, adjust).await
 }
 
 async fn build_fixture(
-    mode: Mode,
     provider: MockProvider,
     owner: Option<&uruk::store::OwnerDigest>,
     adjust: impl FnOnce(&mut Goal),
@@ -386,7 +381,7 @@ async fn build_fixture(
     let store = Store::open(dir.path().join(".uruk/state.sqlite"))
         .await
         .expect("open store");
-    let (run_id, goal, plan) = seed(&store, mode, dir.path(), owner, adjust).await;
+    let (run_id, goal, plan) = seed(&store, dir.path(), owner, adjust).await;
 
     Fixture {
         store,
@@ -400,7 +395,6 @@ async fn build_fixture(
 
 async fn seed(
     store: &Store,
-    mode: Mode,
     dir: &std::path::Path,
     owner: Option<&uruk::store::OwnerDigest>,
     adjust: impl FnOnce(&mut Goal),
@@ -416,7 +410,6 @@ async fn seed(
         run_id: run_id.clone(),
         revision: 0,
         question: "why do these measurements disagree".into(),
-        mode,
         deliverables: vec!["cited comparison".into()],
         inputs: vec![],
         scope: None,

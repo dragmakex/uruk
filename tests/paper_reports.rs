@@ -81,7 +81,7 @@ async fn citing_item(f: &Fixture, title: &str, source_id: &SourceId, n: usize) -
 
 #[tokio::test]
 async fn a_paper_report_explains_what_the_run_drew_from_the_source() {
-    let f = fixture(uruk::records::Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let source = seed_source(&f, "The recorded study", "Measured contents.").await;
     let item = seed_citing_item(&f, &source).await;
 
@@ -125,7 +125,7 @@ async fn a_paper_report_explains_what_the_run_drew_from_the_source() {
 
 #[tokio::test]
 async fn a_source_no_hypothesis_drew_on_is_a_recorded_outcome() {
-    let f = fixture(uruk::records::Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let source = seed_source(&f, "An untouched paper", "Some contents.").await;
     seed_item(&f, "An unrelated idea").await;
 
@@ -150,7 +150,7 @@ async fn a_source_no_hypothesis_drew_on_is_a_recorded_outcome() {
 
 #[tokio::test]
 async fn paper_report_ideas_are_ranked_and_capped_at_five() {
-    let f = fixture(uruk::records::Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let source = seed_source(&f, "A popular study", "Contents.").await;
     let plan = f.plan.clone();
     for i in 0..7 {

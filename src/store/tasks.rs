@@ -891,21 +891,21 @@ async fn settle_attempt(
     Ok(())
 }
 
-/// Release a task's reservation exactly once.
+/// Release a task's reservation exactly once. A task refused at admission
+/// never reserved anything, so it releases nothing: releasing its nominal
+/// reservation would hand later work headroom the budget does not have.
 async fn release_reservation(conn: &mut SqliteConnection, task: &Task) -> Result<()> {
     sqlx::query(
         "INSERT OR IGNORE INTO budget_ledger (run_id, task_id, settlement_key, kind,
                                               model_calls, tokens, tool_executions,
                                               cost_usd, created_at)
-         VALUES (?, ?, ?, 'release', ?, ?, ?, NULL, ?)",
+         SELECT run_id, task_id, ?, 'release', model_calls, 0, 0, NULL, ?
+         FROM budget_ledger
+         WHERE settlement_key = ?",
     )
-    .bind(task.run_id.as_str())
-    .bind(task.id.as_str())
     .bind(format!("release:{}", task.id))
-    .bind(task.reservation.model_calls)
-    .bind(0_i64)
-    .bind(0_i64)
     .bind(to_rfc3339(now()))
+    .bind(format!("reserve:{}", task.id))
     .execute(conn)
     .await?;
     Ok(())

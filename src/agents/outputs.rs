@@ -772,7 +772,7 @@ impl ClaimBasis {
     }
 }
 
-/// Output of `task.synthesis`.
+/// Output of `meta.deliverable`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SynthesisOutput {
     pub title: String,

@@ -86,13 +86,13 @@ pub struct Deliverable {
 /// Produce the requested deliverable from recorded material (SPEC §11).
 pub async fn produce_deliverable(ctx: &AgentContext, deliverable: &str) -> Result<Deliverable> {
     let bindings = ctx
-        .base_bindings_for(ids::TASK_SYNTHESIS)
+        .base_bindings_for(ids::META_DELIVERABLE)
         .set("deliverable", deliverable)
         .set("source_coverage", ctx.source_coverage().await?)
         .set("articles_with_reasoning", ctx.render_sources(16).await?)
         .set("records", render_records(ctx).await?);
 
-    let completion = ctx.call(ids::TASK_SYNTHESIS, bindings).await?;
+    let completion = ctx.call(ids::META_DELIVERABLE, bindings).await?;
     let output: SynthesisOutput = outputs::parse(&completion.text)?;
     output.validate()?;
 

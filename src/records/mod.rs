@@ -16,7 +16,7 @@ pub mod tournament;
 
 pub use evidence::{Disposition, Evidence, EvidenceKind, EvidenceLink, EvidenceRelation};
 pub use execution::{ExecutionRequest, Reproduction, ReproductionVerdict};
-pub use goal::{Budget, Goal, InputRef, Mode, Permissions, Plan, Rubric, StopCondition};
+pub use goal::{Budget, Goal, InputRef, Permissions, Plan, Rubric, StopCondition};
 pub use ids::*;
 pub use item::{Author, HypothesisFields, ItemKind, ItemState, ReadingNote, ResearchItem};
 pub use review::{JudgeReviewView, Objection, ObservationNote, Review, ReviewStrategy};

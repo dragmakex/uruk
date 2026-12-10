@@ -196,7 +196,7 @@ async fn subquestions_fan_out_and_persist_source_selection_reasons() {
         })
         .to_string(),
     );
-    let f = fixture_with(Mode::Task, provider, |g| {
+    let f = fixture_with(provider, |g| {
         g.permissions = search_permissions();
         g.budget.max_acquisitions = 0;
     })
@@ -285,7 +285,7 @@ fn search_permissions() -> Permissions {
     }
 }
 
-/// Acceptance 2, 3 (partial), 5 (replay), 7: a task-mode run with fixture
+/// Acceptance 2, 3 (partial), 5 (replay), 7: a campaign run with fixture
 /// connectors produces verbatim SearchRecords, a deduplicated and fused
 /// works table (hits in each work's body), full-text and abstract-only
 /// acquisitions, the coverage report, and no re-querying after completion.
@@ -299,10 +299,10 @@ async fn federated_discovery_and_acquisition_end_to_end() {
 
     let provider = MockProvider::new()
         .rule(anchor::SEARCH_PLAN_QUERIES, query_plan_json())
-        .rule(anchor::TASK_SYNTHESIS, synthesis_json())
+        .rule(anchor::META_DELIVERABLE, synthesis_json())
         .default_reply(review_json("plausible", "fine", false));
 
-    let f = fixture_with(Mode::Task, provider, |g| {
+    let f = fixture_with(provider, |g| {
         g.permissions = search_permissions();
     })
     .await;
@@ -559,10 +559,10 @@ async fn local_passages_ground_prompts_without_network() {
             anchor::GENERATION_LITERATURE,
             hypothesis_json("Fouling", "fouling explains the efficiency loss"),
         )
-        .rule(anchor::TASK_SYNTHESIS, synthesis_json())
+        .rule(anchor::META_DELIVERABLE, synthesis_json())
         .default_reply(review_json("plausible", "fine", false));
 
-    let f = fixture_with(Mode::Task, provider, |g| {
+    let f = fixture_with(provider, |g| {
         g.question = "propose explanations for the efficiency loss".into();
     })
     .await;
@@ -636,9 +636,9 @@ async fn allow_network_without_search_schedules_nothing_and_sends_nothing() {
 
     // Network off entirely: connectors allowlisted but nothing may run.
     let provider = MockProvider::new()
-        .rule(anchor::TASK_SYNTHESIS, synthesis_json())
+        .rule(anchor::META_DELIVERABLE, synthesis_json())
         .default_reply(review_json("plausible", "fine", false));
-    let f = fixture_with(Mode::Task, provider, |g| {
+    let f = fixture_with(provider, |g| {
         g.permissions.network = false;
         g.permissions.allowed_tools = uruk::search::DEFAULT_CONNECTOR_TOOLS
             .iter()
@@ -662,9 +662,9 @@ async fn allow_network_without_search_schedules_nothing_and_sends_nothing() {
     // Network on but no --search: a supplied URL is fetched, and no
     // goal-derived query reaches any connector.
     let provider = MockProvider::new()
-        .rule(anchor::TASK_SYNTHESIS, synthesis_json())
+        .rule(anchor::META_DELIVERABLE, synthesis_json())
         .default_reply(review_json("plausible", "fine", false));
-    let f2 = fixture_with(Mode::Task, provider, |g| {
+    let f2 = fixture_with(provider, |g| {
         g.permissions.network = true;
         g.permissions.allowed_tools = vec![]; // no --search
     })
@@ -753,7 +753,7 @@ fn acquire_task(f: &Fixture, work_key: &str) -> Task {
 #[tokio::test(flavor = "multi_thread")]
 async fn acquire_falls_back_to_abstract_when_fulltext_is_unreadable() {
     let server = spawn_connector_server().await;
-    let f = fixture_with(Mode::Task, MockProvider::new(), |g| {
+    let f = fixture_with(MockProvider::new(), |g| {
         g.permissions = search_permissions();
     })
     .await;
@@ -841,7 +841,7 @@ async fn connector_responses_without_content_length_are_capped_while_streaming()
 async fn abstract_only_citations_carry_the_limitation() {
     use uruk::agents::reflection;
 
-    let f = fixture(Mode::Task, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
 
     // An abstract-only source with a text artifact (like a fallback source).
     let text = "Electrode fouling abstract only.";

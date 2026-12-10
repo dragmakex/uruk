@@ -6,7 +6,7 @@ describe("ReportMarkdown", () => {
   it("renders the report structure as real elements", () => {
     const { container } = render(
       <ReportMarkdown
-        markdown={"# Question\n\n## 2. Findings\n\n- **Mode:** task\n"}
+        markdown={"# Question\n\n## 2. Findings\n\n- **Scope:** soils\n"}
       />,
     );
 
@@ -16,7 +16,7 @@ describe("ReportMarkdown", () => {
     expect(
       screen.getByRole("heading", { level: 2, name: "2. Findings" }),
     ).toBeInTheDocument();
-    expect(container.querySelector("li")).toHaveTextContent("Mode: task");
+    expect(container.querySelector("li")).toHaveTextContent("Scope: soils");
   });
 
   it("never renders raw HTML from the generated text", () => {

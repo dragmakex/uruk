@@ -1,5 +1,5 @@
 //! Source ingestion: PDF text extraction, URL retrieval, and honest access
-//! levels (SPEC §4.2, §4.3, §12, §13 "Literature-only task").
+//! levels (SPEC §4.2, §4.3, §12, §13 "Literature sources").
 
 mod common;
 
@@ -26,7 +26,7 @@ async fn read_artifact(f: &Fixture, source: &Source) -> String {
 /// paper's own title, using the repository's foundation preprint.
 #[tokio::test]
 async fn pdf_text_is_extracted_and_recorded_as_full_text() {
-    let f = fixture(Mode::Task, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let pdf = repo_docs().join("pre_coscientist.pdf");
     let permissions = Permissions {
         read_paths: vec![repo_docs().to_string_lossy().into_owned()],
@@ -105,7 +105,7 @@ fn blank_pdf() -> Vec<u8> {
 /// rather than presented as read (SPEC §4.3).
 #[tokio::test]
 async fn pdf_without_text_is_metadata_only() {
-    let f = fixture(Mode::Task, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let path = f.dir.path().join("scan.pdf");
     tokio::fs::write(&path, blank_pdf()).await.unwrap();
 
@@ -176,7 +176,7 @@ const ARTICLE: &str = r#"<html><head><title>Study A</title><meta name="author" c
 /// title, byline, and date are recorded, and the bytes are hashed.
 #[tokio::test]
 async fn url_retrieval_is_gated_and_extracts_the_article() {
-    let f = fixture(Mode::Task, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let base = serve(vec![
         (200, "text/html; charset=utf-8", ARTICLE.as_bytes().to_vec()),
         (404, "text/html", b"<html>gone</html>".to_vec()),

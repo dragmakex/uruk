@@ -29,7 +29,7 @@ async fn generation_produces_a_complete_hypothesis() {
         "provisional": false
     });
 
-    let f = fixture(Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let source = seed_source(&f, "study-b", "Study B found no change (p=0.61).").await;
 
     // Point the grounding at the real source ID.
@@ -88,7 +88,7 @@ async fn ungrounded_generation_is_marked_provisional() {
     })
     .to_string();
 
-    let f = fixture(Mode::Campaign, MockProvider::new().default_reply(reply)).await;
+    let f = fixture(MockProvider::new().default_reply(reply)).await;
     let ctx = context(&f, CancellationToken::new());
 
     let generated = generation::from_literature(&ctx, None, None).await.unwrap();
@@ -127,7 +127,7 @@ async fn fabricated_citations_are_dropped_and_real_ones_become_evidence() {
         "next_actions": []
     });
 
-    let f = fixture(Mode::Campaign, MockProvider::new()).await;
+    let f = fixture(MockProvider::new()).await;
     let source = seed_source(&f, "real", "Real content.").await;
     let reply = reply.to_string().replace("REAL", source.id.as_str());
 
@@ -225,11 +225,7 @@ async fn fabricated_citations_are_dropped_and_real_ones_become_evidence() {
 /// and no rating moves (SPEC §7 step 5).
 #[tokio::test]
 async fn incomparable_candidates_do_not_produce_a_winner() {
-    let f = fixture(
-        Mode::Campaign,
-        MockProvider::new().default_reply(ranking_json("insufficient_basis")),
-    )
-    .await;
+    let f = fixture(MockProvider::new().default_reply(ranking_json("insufficient_basis"))).await;
 
     let a = seed_item(&f, "alpha").await;
     let b = seed_item(&f, "beta").await;
@@ -264,7 +260,6 @@ async fn incomparable_candidates_do_not_produce_a_winner() {
 #[tokio::test]
 async fn unparseable_output_never_becomes_a_record() {
     let f = fixture(
-        Mode::Campaign,
         // The published prompt's free-text marker, which is not a contract.
         MockProvider::new().default_reply("After careful thought, better idea: 1"),
     )
@@ -286,11 +281,7 @@ async fn unparseable_output_never_becomes_a_record() {
 /// A truncated reply is rejected before parsing, and still charged.
 #[tokio::test]
 async fn truncated_output_is_rejected() {
-    let f = fixture(
-        Mode::Campaign,
-        MockProvider::new().push_truncated_reply("{\"title\": \"partial"),
-    )
-    .await;
+    let f = fixture(MockProvider::new().push_truncated_reply("{\"title\": \"partial")).await;
     let ctx = context(&f, CancellationToken::new());
 
     let result = generation::from_literature(&ctx, None, None).await;
