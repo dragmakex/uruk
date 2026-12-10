@@ -1,19 +1,25 @@
 /*
- * URUKAI Apple Liquid Glass Design System
+ * URUKAI design system: the technical dotted canvas and navy palette of the
+ * original console, carrying the Supervisor stage. Surfaces are flat and
+ * near-square, edged by one-pixel navy hairlines; controls stay pills; idle
+ * boxes are dashed; microcopy is monospace.
  *
- * One palette, the logo's: midnight navy (#080C1B), URUKAI navy (#1E3A74),
- * sapphire (#3357B3), periwinkle (#8BA8F0) and porcelain, in Light and Dark
- * modes. There are no alternate palettes.
+ * Type: Oxanium (a squared, technical display face) for everything set in
+ * prose and UI, JetBrains Mono for microcopy; both are self-hosted by
+ * next/font (app/layout.tsx), with the system stacks behind them.
  *
  * One page width: the nav pill, the run header and every page column share
- * `--page-width`. Spacing runs on 4/8/12/16/20/24/32/48. Page-level surfaces
- * share one radius and padding; cards nested in them share a smaller one.
+ * `--page-width`. Spacing runs on 4/8/12/16/20/24/32/48.
  */
 
 :root {
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
-    "Helvetica Neue", "Segoe UI", Arial, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --font-sans: var(--font-oxanium), -apple-system, BlinkMacSystemFont, "Segoe UI",
+    "Helvetica Neue", Arial, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, "SF Mono", Menlo, Consolas,
+    "Liberation Mono", monospace;
+
+  /* The whole UI's scale; above 1 only on very large displays. */
+  --zoom: 1;
 
   /* The page column: the nav pill defines it, everything else lines up. */
   --page-max: 1520px;
@@ -32,11 +38,11 @@
   --hairline: 1px;
   --surface-pad: 24px;
 
-  /* Apple continuous curvature tokens */
-  --radius-xs: 10px;
-  --radius-sm: 14px;
-  --radius-md: 20px;
-  --radius-lg: 28px;
+  /* Blueprint geometry: near-square surfaces, pill controls. */
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
   --radius-pill: 9999px;
 
   /* Liquid Glass material physics */
@@ -45,94 +51,75 @@
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* ==================== LIGHT MODE (logo: navy on porcelain) ==================== */
+/* ==================== LIGHT MODE (navy ink on the dotted porcelain canvas) ==================== */
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #edf0f8;
-  --dot: rgba(30, 58, 116, 0.07);
+  --bg: #edf0f6;
+  --dot: rgba(30, 51, 102, 0.22);
 
-  --surface: rgba(248, 250, 254, 0.86);
-  --surface-raised: rgba(255, 255, 255, 0.94);
-  --surface-solid: #f8fafe;
-  --surface-tint: rgba(30, 58, 116, 0.06);
+  --surface: #f3f5fa;
+  --surface-raised: #f7f9fc;
+  --surface-solid: #f3f5fa;
+  --surface-tint: rgba(44, 74, 134, 0.08);
 
-  --ink: #131c38;
-  --muted: #4e5b85;
-  --ink-muted: #4e5b85;
-  --line: rgba(30, 58, 116, 0.2);
-  --line-soft: rgba(30, 58, 116, 0.12);
-  --line-strong: rgba(30, 58, 116, 0.34);
+  --ink: #1a2747;
+  --muted: #58659a;
+  --ink-muted: #58659a;
+  --line: #2c4a86;
+  --line-soft: rgba(44, 74, 134, 0.35);
+  --line-strong: #2c4a86;
 
   --fill: #1e3a74;
-  --fill-ink: #f8faff;
+  --fill-ink: #f2f5fc;
   --fill-hover: #27478c;
-  --accent: #6e8fe0;
-  --danger-ink: #a84252;
-  --focus: #3357b3;
+  --accent: #4a66a6;
+  --danger-ink: #8c2f39;
+  --focus: #1e3a74;
 
-  --glass-border: rgba(30, 58, 116, 0.14);
-  --glass-border-outer: rgba(30, 58, 116, 0.14);
-  --glass-highlight: rgba(255, 255, 255, 0.92);
-  --glass-shadow:
-    0 6px 20px -10px rgba(19, 28, 56, 0.12),
-    0 1px 4px -1px rgba(19, 28, 56, 0.05),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --glass-shadow-hover:
-    0 10px 26px -12px rgba(19, 28, 56, 0.16),
-    0 2px 6px -2px rgba(19, 28, 56, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 0.96);
-  --glass-btn-shadow:
-    0 3px 10px -4px rgba(19, 28, 56, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
-  --glass-outline-shadow:
-    0 2px 8px -4px rgba(19, 28, 56, 0.09),
-    inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  /* Hairlines, not glass: flat surfaces edged in navy. */
+  --glass-border: rgba(44, 74, 134, 0.6);
+  --glass-border-outer: rgba(44, 74, 134, 0.6);
+  --glass-highlight: transparent;
+  --glass-shadow: 0 0 0 0 transparent;
+  --glass-shadow-hover: 0 0 0 0 transparent;
+  --glass-btn-shadow: 0 0 0 0 transparent;
+  --glass-outline-shadow: 0 0 0 0 transparent;
 }
 
-/* ==================== DARK MODE (logo: porcelain on midnight navy) ==================== */
+/* ==================== DARK MODE (periwinkle lines on the midnight canvas) ==================== */
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #080c1b;
-  --dot: rgba(139, 168, 240, 0.07);
+  --bg: #0c1224;
+  --dot: rgba(126, 156, 220, 0.2);
 
-  --surface: rgba(16, 23, 48, 0.88);
-  --surface-raised: rgba(22, 31, 62, 0.94);
-  --surface-solid: #101730;
-  --surface-tint: rgba(139, 168, 240, 0.085);
+  --surface: #0f172e;
+  --surface-raised: #131c38;
+  --surface-solid: #0f172e;
+  --surface-tint: rgba(126, 156, 220, 0.1);
 
-  --ink: #e4eafb;
-  --muted: #95a4cf;
-  --ink-muted: #95a4cf;
-  --line: rgba(139, 168, 240, 0.22);
-  --line-soft: rgba(139, 168, 240, 0.13);
-  --line-strong: rgba(139, 168, 240, 0.36);
+  --ink: #dbe3f5;
+  --muted: #8da0cd;
+  --ink-muted: #8da0cd;
+  --line: #4a66a6;
+  --line-soft: rgba(104, 133, 196, 0.4);
+  --line-strong: #4a66a6;
 
-  --fill: #3357b3;
-  --fill-ink: #f4f7ff;
-  --fill-hover: #3f66c8;
-  --accent: #8ba8f0;
-  --danger-ink: #e89ba6;
-  --focus: #8ba8f0;
+  --fill: #2b4f9e;
+  --fill-ink: #eef3fd;
+  --fill-hover: #35599e;
+  --accent: #7fa0e0;
+  --danger-ink: #e2919a;
+  --focus: #7fa0e0;
 
-  --glass-border: rgba(139, 168, 240, 0.15);
-  --glass-border-outer: rgba(139, 168, 240, 0.14);
-  --glass-highlight: rgba(224, 232, 255, 0.14);
-  --glass-shadow:
-    0 10px 28px -12px rgba(2, 4, 12, 0.6),
-    0 2px 6px -1px rgba(2, 4, 12, 0.36),
-    inset 0 1px 0 rgba(224, 232, 255, 0.08);
-  --glass-shadow-hover:
-    0 14px 32px -12px rgba(2, 4, 12, 0.7),
-    0 3px 8px -2px rgba(2, 4, 12, 0.4),
-    inset 0 1px 0 rgba(224, 232, 255, 0.12);
-  --glass-btn-shadow:
-    0 4px 12px -4px rgba(2, 4, 12, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  --glass-outline-shadow:
-    0 3px 10px -4px rgba(2, 4, 12, 0.4),
-    inset 0 1px 0 rgba(224, 232, 255, 0.08);
+  --glass-border: rgba(104, 133, 196, 0.6);
+  --glass-border-outer: rgba(104, 133, 196, 0.6);
+  --glass-highlight: transparent;
+  --glass-shadow: 0 0 0 0 transparent;
+  --glass-shadow-hover: 0 0 0 0 transparent;
+  --glass-btn-shadow: 0 0 0 0 transparent;
+  --glass-outline-shadow: 0 0 0 0 transparent;
 }
 
 /* ==================== GLOBAL RESET & BACKDROP ==================== */
@@ -149,7 +136,7 @@ html,
 body {
   margin: 0;
   padding: 0;
-  min-height: 100dvh;
+  min-height: calc(100dvh / var(--zoom));
 }
 
 body {
@@ -170,14 +157,14 @@ body {
   color: var(--ink);
 }
 
-/* Clean matte pastel dot-grid backdrop (zero glowing radial blobs) */
+/* The original technical canvas: a 26px dot grid in the palette's navy. */
 .glass-backdrop {
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
   background-image: radial-gradient(var(--dot) 1px, transparent 1px);
-  background-size: 28px 28px;
+  background-size: 26px 26px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -2110,6 +2097,11 @@ a {
   padding: 32px var(--surface-pad);
 }
 
+/* Idle boxes are dashed, as on the original canvas. */
+.empty-state {
+  border-style: dashed;
+}
+
 .empty-state h1,
 .error-box h1,
 .empty-state h2,
@@ -2232,7 +2224,7 @@ a {
     display: flex;
     flex-direction: column;
     justify-content: center;
-    min-height: calc(100dvh - var(--nav-height));
+    min-height: calc(100dvh / var(--zoom) - var(--nav-height));
     /* The stage keeps room below its info pill; a deeper top pad
        centers what is visible rather than the box around it. */
     padding-block: 40px 24px;
@@ -2260,7 +2252,25 @@ a {
 @media (max-width: 1023px) {
   .landing-hero {
     grid-template-columns: 1fr;
-    gap: 32px;
+    gap: clamp(16px, 4vw, 32px);
+  }
+}
+
+/* Landscape phones: copy and stage side by side, so the team is on screen
+   without scrolling. */
+@media (max-height: 500px) and (orientation: landscape) and (min-width: 640px) {
+  .landing-hero {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .landing h1 {
+    font-size: 36px;
+  }
+
+  .landing p.lede {
+    font-size: 14px;
+    margin: 12px 0 16px;
   }
 }
 
@@ -2541,222 +2551,38 @@ a {
   }
 }
 
-/* ==================== LARGE DISPLAYS, QHD & 4K TV SCALING ==================== */
+/* ==================== LARGE DISPLAYS, QHD & 4K TV ==================== */
 
-@media (min-width: 2000px) {
+/* Past a desktop width the whole interface scales as one, so a QHD monitor
+   or a 4K TV shows the same balanced layout as a desktop screen instead of
+   a few enlarged parts on a vast empty page. Viewport units do not scale
+   with zoom, so rules that use them divide by `--zoom`. */
+@media (min-width: 2200px) {
   :root {
-    --page-max: 1920px;
-    --nav-height: 78px;
-    --surface-pad: 32px;
-  }
-
-  body {
-    font-size: 17.5px;
-  }
-
-  .site-nav-inner {
-    min-height: 62px;
-    padding: 8px 16px 8px 20px;
-  }
-
-  .wordmark {
-    font-size: 18px;
-  }
-
-  .wordmark-mark {
-    width: 40px;
-    height: 40px;
-    flex-basis: 40px;
-  }
-
-  .nav-links a.nav-pill {
-    font-size: 16px;
-    min-height: 44px;
-    padding: 0 20px;
-  }
-
-  .nav-links .btn {
-    min-height: 44px;
-  }
-
-  .btn--xs {
-    font-size: 15px;
-    min-height: 40px;
-    padding: 8px 20px;
-  }
-
-  .btn--sm {
-    font-size: 16px;
-    min-height: 44px;
-    padding: 8px 24px;
-  }
-
-  .btn--md {
-    font-size: 17px;
-    min-height: 52px;
-    padding: 12px 28px;
-  }
-
-  .btn--cta {
-    font-size: 18px;
-    height: 60px;
-    min-width: 248px;
-    padding: 0 36px;
-  }
-
-  .canvas {
-    padding: 48px 0 112px;
-  }
-
-  .landing {
-    padding-block: 56px 40px;
-  }
-
-  .landing-hero {
-    gap: 64px;
-  }
-
-  .landing h1 {
-    font-size: clamp(104px, 5vw, 140px);
-  }
-
-  .landing p.lede {
-    font-size: 24px;
-    max-width: 46ch;
-  }
-
-  .page-head h1 {
-    font-size: 36px;
-  }
-
-  .run-head-question,
-  .run-card-question {
-    font-size: 20px;
+    --zoom: 1.25;
   }
 }
 
-@media (min-width: 3000px) {
+@media (min-width: 2800px) {
   :root {
-    --page-max: 2880px;
-    --page-gutter: 48px;
-    --nav-height: 98px;
-    --surface-pad: 40px;
-    --radius-xs: 14px;
-    --radius-sm: 18px;
-    --radius-md: 26px;
-    --radius-lg: 36px;
+    --zoom: 1.5;
   }
+}
 
-  body {
-    font-size: 22px;
+@media (min-width: 3400px) {
+  :root {
+    --zoom: 2;
   }
+}
 
-  .site-nav {
-    padding-top: 16px;
+@media (min-width: 4800px) {
+  :root {
+    --zoom: 2.5;
   }
+}
 
-  .site-nav-inner {
-    min-height: 80px;
-    padding: 12px 24px 12px 28px;
-    gap: 24px;
-  }
-
-  .wordmark {
-    font-size: 25px;
-    gap: 16px;
-  }
-
-  .wordmark-mark {
-    width: 50px;
-    height: 50px;
-    flex-basis: 50px;
-    border-radius: 13px;
-  }
-
-  .nav-links {
-    gap: 16px;
-  }
-
-  .nav-links a.nav-pill {
-    font-size: 21px;
-    min-height: 56px;
-    padding: 0 28px;
-  }
-
-  .nav-links .btn {
-    min-height: 56px;
-  }
-
-  .btn--xs {
-    font-size: 19px;
-    min-height: 52px;
-    padding: 12px 24px;
-  }
-
-  .btn--sm {
-    font-size: 20px;
-    min-height: 56px;
-    padding: 12px 28px;
-  }
-
-  .btn--md {
-    font-size: 22px;
-    min-height: 64px;
-    padding: 16px 36px;
-  }
-
-  .btn--cta {
-    font-size: 23px;
-    height: 76px;
-    min-width: 312px;
-    padding: 0 44px;
-  }
-
-  .canvas {
-    padding: 72px 0 140px;
-  }
-
-  .landing {
-    padding-block: 72px 56px;
-  }
-
-  .landing-hero {
-    gap: 96px;
-  }
-
-  .landing h1 {
-    font-size: 168px;
-  }
-
-  .landing p.lede {
-    font-size: 32px;
-    margin: 32px 0 48px;
-    max-width: 44ch;
-  }
-
-  .landing-actions {
-    gap: 20px;
-  }
-
-  .micro,
-  .micro-ink {
-    font-size: 16px;
-  }
-
-  .page-head h1 {
-    font-size: 46px;
-  }
-
-  .run-head-question,
-  .run-card-question {
-    font-size: 26px;
-  }
-
-  .theme-hud-pill {
-    padding: 12px 24px;
-    font-size: 19px;
-    gap: 12px;
-  }
+html {
+  zoom: var(--zoom);
 }
 
 /* ==================== APPLE VIEW TRANSITION & THEME HUD ==================== */
@@ -2802,99 +2628,4 @@ a {
     color 260ms var(--ease-spring),
     border-color 280ms var(--ease-spring),
     box-shadow 320ms var(--ease-spring);
-}
-
-/* Floating Apple Liquid Glass HUD feedback pill */
-.theme-hud-region {
-  position: fixed;
-  top: calc(var(--nav-height) + 12px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 55;
-  pointer-events: none;
-  display: flex;
-  justify-content: center;
-  width: max-content;
-  max-width: calc(100vw - 24px);
-}
-
-.theme-hud-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 8px 16px;
-  border-radius: var(--radius-pill);
-  border: var(--hairline) solid var(--glass-border);
-  background: color-mix(in srgb, var(--surface-solid) 90%, transparent);
-  box-shadow: var(--glass-shadow-hover);
-  backdrop-filter: blur(16px) saturate(170%);
-  -webkit-backdrop-filter: blur(16px) saturate(170%);
-  color: var(--ink);
-  font-size: 13px;
-  line-height: 1.2;
-  animation: hud-enter 280ms var(--ease-spring) both;
-}
-
-.theme-hud-pill.is-leaving {
-  animation: hud-exit 240ms ease-in forwards;
-}
-
-.theme-hud-content {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  animation: hud-swap 220ms var(--ease-spring);
-}
-
-@keyframes hud-enter {
-  from {
-    opacity: 0;
-    transform: translateY(-12px) scale(0.92);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes hud-exit {
-  from {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(-10px) scale(0.95);
-  }
-}
-
-@keyframes hud-swap {
-  from {
-    opacity: 0.65;
-    transform: scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-.theme-hud-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--surface-tint);
-  color: var(--fill);
-  flex-shrink: 0;
-}
-
-:root[data-theme="dark"] .theme-hud-icon {
-  color: var(--focus);
-}
-
-.theme-hud-label {
-  font-weight: 600;
-  letter-spacing: -0.01em;
 }

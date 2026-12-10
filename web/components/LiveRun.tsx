@@ -100,7 +100,8 @@ export function LiveRun({
     const head = headRef.current;
     if (head === null) return;
     const sync = () => {
-      const height = Math.round(head.getBoundingClientRect().height);
+      // CSS pixels, not screen pixels: the value feeds a CSS length.
+      const height = head.offsetHeight;
       if (height > 0) {
         document.documentElement.style.setProperty(
           "--run-head-height",

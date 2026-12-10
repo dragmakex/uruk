@@ -16,12 +16,33 @@
   container-type: size;
   position: relative;
   width: 100%;
-  height: clamp(360px, 52vh, 520px);
+  height: clamp(360px, 52vh / var(--zoom), 520px);
   isolation: isolate;
 }
 
+/* Registration corners tie the stage to the dotted canvas it stands on:
+   the same navy hairlines that edge every surface, drawn as crop marks. */
+.researcher-stage-viewport::before {
+  --mark: var(--line-soft);
+  --arm: 18px;
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--mark), var(--mark)) left top / var(--arm) 1px no-repeat,
+    linear-gradient(var(--mark), var(--mark)) left top / 1px var(--arm) no-repeat,
+    linear-gradient(var(--mark), var(--mark)) right top / var(--arm) 1px no-repeat,
+    linear-gradient(var(--mark), var(--mark)) right top / 1px var(--arm) no-repeat,
+    linear-gradient(var(--mark), var(--mark)) left bottom / var(--arm) 1px no-repeat,
+    linear-gradient(var(--mark), var(--mark)) left bottom / 1px var(--arm) no-repeat,
+    linear-gradient(var(--mark), var(--mark)) right bottom / var(--arm) 1px no-repeat,
+    linear-gradient(var(--mark), var(--mark)) right bottom / 1px var(--arm) no-repeat;
+}
+
 .researcher-stage--hero .researcher-stage-viewport {
-  height: clamp(390px, 56vh, 540px);
+  height: clamp(390px, 56vh / var(--zoom), 540px);
 }
 
 /* Until the stage is measured, satellites hold nominal slots; they fade in
@@ -440,7 +461,6 @@
   position: relative;
   height: min(calc(100cqh - 40px), 68.7cqw);
   aspect-ratio: 615 / 1006;
-  filter: drop-shadow(0 12px 20px rgba(19, 28, 56, 0.1));
   mask-image: linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%);
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%);
 }
@@ -449,8 +469,11 @@
   height: min(calc(100cqh - 16px), 68.7cqw);
 }
 
-:root[data-theme="dark"] .stage-character-frame {
-  filter: drop-shadow(0 14px 24px rgba(4, 7, 16, 0.45));
+/* Once measured, the stage draws the portrait box it lays satellites
+   around (container units misread page zoom in some engines). */
+.researcher-stage-viewport[data-ready] .stage-character-frame {
+  width: var(--portrait-w);
+  height: var(--portrait-h);
 }
 
 .stage-character-parallax,
@@ -592,10 +615,24 @@
   line-height: 1.5;
 }
 
-@media (max-width: 767px) {
-  .researcher-stage-viewport,
+/*
+ * Phones and tablets: the stage is as tall as its width lets the portrait
+ * be (stageGeometry: 0.687 of the width, plus the top margin), so no empty
+ * band sits between the page's buttons and the Supervisor's head.
+ */
+@media (max-width: 1023px) {
   .researcher-stage--hero .researcher-stage-viewport {
-    height: 380px;
+    height: auto;
+    aspect-ratio: 10 / 7;
+    max-height: min(600px, 62svh);
+  }
+}
+
+@media (max-width: 767px) {
+  .researcher-stage--live .researcher-stage-viewport {
+    height: auto;
+    aspect-ratio: 5 / 4;
+    max-height: min(440px, 60svh);
   }
 
   .stage-response-pill {
@@ -615,25 +652,14 @@
   }
 }
 
-@media (max-width: 500px) {
-  .researcher-stage-viewport,
-  .researcher-stage--hero .researcher-stage-viewport {
-    height: 340px;
-  }
-}
-
-@media (min-width: 2000px) {
-  .stage-response-pill {
-    width: min(720px, 100%);
-    padding: 16px 22px;
-  }
-
-  .stage-response-name {
-    font-size: 16px;
-  }
-
-  .stage-response-text {
-    font-size: 15px;
+/* Landscape phones: short screens keep the stage within one view. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .researcher-stage--hero .researcher-stage-viewport,
+  .researcher-stage--live .researcher-stage-viewport {
+    aspect-ratio: auto;
+    min-height: 0;
+    height: max(260px, calc(100svh - var(--nav-height) - 40px));
+    max-height: none;
   }
 }
 
@@ -646,7 +672,7 @@
     height: auto;
     aspect-ratio: 6 / 5;
     min-height: 420px;
-    max-height: calc(100dvh - var(--nav-height) - 220px);
+    max-height: calc(100dvh / var(--zoom) - var(--nav-height) - 220px);
   }
 
   .researcher-stage--hero .stage-response-pill {

@@ -254,8 +254,9 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 /**
- * The portrait and memory-chip boxes the stylesheet gives a stage of this
- * size. The browser measures the real ones; this stands in before it has.
+ * The portrait and memory-chip boxes for a stage of this size. The portrait
+ * box is the one the stage draws (it is passed to the stylesheet); the
+ * memory chip is measured once the browser has laid it out.
  */
 export function stageGeometry(
   width: number,
@@ -729,13 +730,14 @@ function sameRect(a: StageRect | null, b: StageRect | null): boolean {
 }
 
 /**
- * The stage's measured size with its portrait and memory-chip boxes, read
- * again whenever any of them resizes; `null` until the first measurement.
+ * The stage's measured size and memory-chip box, read again whenever either
+ * resizes; `null` until the first measurement. The portrait box is computed
+ * from the size (`stageGeometry`) and handed to the stylesheet, so the two
+ * cannot disagree, whatever a browser makes of zoom and container units.
  */
 function useStageGeometry(
   mode: StageMode,
   viewportRef: RefObject<HTMLElement | null>,
-  portraitRef: RefObject<HTMLElement | null>,
   memoryRef: RefObject<HTMLElement | null>,
 ): StageGeometry | null {
   const [geometry, setGeometry] = useState<StageGeometry | null>(null);
@@ -743,20 +745,23 @@ function useStageGeometry(
   useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport || typeof ResizeObserver === "undefined") return;
-    const portrait = portraitRef.current;
     const memory = memoryRef.current;
 
     const measure = () => {
-      const stage = viewport.getBoundingClientRect();
-      if (stage.width === 0 || stage.height === 0) return;
+      // Client rects are in screen pixels, which page zoom (large displays)
+      // scales; the layout itself is in CSS pixels.
+      const screen = viewport.getBoundingClientRect();
+      if (screen.width === 0 || screen.height === 0) return;
+      const scale = screen.width / viewport.offsetWidth || 1;
+      const stage = { width: screen.width / scale, height: screen.height / scale };
       const within = (element: HTMLElement | null): StageRect | null => {
         const rect = element?.getBoundingClientRect();
         if (!rect || rect.width === 0 || rect.height === 0) return null;
         return {
-          left: rect.left - stage.left,
-          top: rect.top - stage.top,
-          width: rect.width,
-          height: rect.height,
+          left: (rect.left - screen.left) / scale,
+          top: (rect.top - screen.top) / scale,
+          width: rect.width / scale,
+          height: rect.height / scale,
         };
       };
       const assumed = stageGeometry(stage.width, stage.height, mode);
@@ -767,7 +772,7 @@ function useStageGeometry(
       const next: StageGeometry = {
         width: stage.width,
         height: stage.height,
-        portrait: within(portrait) ?? assumed.portrait,
+        portrait: assumed.portrait,
         memory:
           chip && reserved
             ? {
@@ -790,10 +795,9 @@ function useStageGeometry(
 
     const observer = new ResizeObserver(measure);
     observer.observe(viewport);
-    if (portrait) observer.observe(portrait);
     if (memory) observer.observe(memory);
     return () => observer.disconnect();
-  }, [mode, viewportRef, portraitRef, memoryRef]);
+  }, [mode, viewportRef, memoryRef]);
 
   return geometry;
 }
@@ -974,6 +978,8 @@ const MiniSatellite = memo(function MiniSatellite({
     originX: number;
     originY: number;
     moved: boolean;
+    /** Screen pixels per stage pixel (above 1 under page zoom). */
+    scale: number;
   } | null>(null);
   /** Set when a press ended a drag, so the click it also fires is ignored. */
   const draggedRef = useRef(false);
@@ -1078,6 +1084,7 @@ const MiniSatellite = memo(function MiniSatellite({
     ) {
       return;
     }
+    const button = event.currentTarget;
     dragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -1085,6 +1092,7 @@ const MiniSatellite = memo(function MiniSatellite({
       originX: x,
       originY: y,
       moved: false,
+      scale: button.getBoundingClientRect().width / button.offsetWidth || 1,
     };
     // Capture keeps the drag alive when the pointer outruns the satellite.
     event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -1093,8 +1101,8 @@ const MiniSatellite = memo(function MiniSatellite({
   const handlePointerMove = (event: React.PointerEvent<HTMLButtonElement>) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    const dx = event.clientX - drag.startX;
-    const dy = event.clientY - drag.startY;
+    const dx = (event.clientX - drag.startX) / drag.scale;
+    const dy = (event.clientY - drag.startY) / drag.scale;
     if (!drag.moved) {
       if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
       drag.moved = true;
@@ -1116,8 +1124,8 @@ const MiniSatellite = memo(function MiniSatellite({
     draggedRef.current = true;
     onDragEnd(
       worker.role,
-      drag.originX + event.clientX - drag.startX,
-      drag.originY + event.clientY - drag.startY,
+      drag.originX + (event.clientX - drag.startX) / drag.scale,
+      drag.originY + (event.clientY - drag.startY) / drag.scale,
       commit,
     );
   };
@@ -1610,12 +1618,7 @@ export function ResearcherStage({
     members.find((m) => m.role === selectedRole) ?? members[0]!;
   const anyThinking = isLive && members.some((m) => m.state === "thinking");
 
-  const geometry = useStageGeometry(
-    mode,
-    viewportRef,
-    characterFrameRef,
-    memoryRef,
-  );
+  const geometry = useStageGeometry(mode, viewportRef, memoryRef);
   const layout = useMemo(
     () => layoutStage(geometry ?? NOMINAL_STAGE[mode], workers.length),
     [geometry, mode, workers.length],
@@ -2092,6 +2095,11 @@ export function ResearcherStage({
                 "--sat-h": `${layout.box.height}px`,
                 "--sat-medallion": `${layout.medallion}px`,
                 "--sat-font": `${layout.labelFont}px`,
+                // Set once measured; until then the stylesheet's estimate holds.
+                ...(geometry && {
+                  "--portrait-w": `${layout.portrait.width}px`,
+                  "--portrait-h": `${layout.portrait.height}px`,
+                }),
               } as React.CSSProperties
             }
           >

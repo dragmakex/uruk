@@ -160,18 +160,3 @@
     font-size: 10.5px;
   }
 }
-
-/* ── Responsive: Large Desktop & 4K TV ─────────────────────── */
-@media (min-width: 2200px) {
-  .live-dashboard-stack {
-    gap: 32px;
-  }
-
-  .live-records-shell {
-    padding: 28px 34px 32px;
-  }
-
-  .live-records-head h2 {
-    font-size: 20px;
-  }
-}

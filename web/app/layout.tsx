@@ -1,9 +1,21 @@
 import type { Metadata, Viewport } from "next";
+import { JetBrains_Mono, Oxanium } from "next/font/google";
 import type { ReactNode } from "react";
 import { InteractionFeedback } from "@/components/InteractionFeedback";
 import { SiteNav } from "@/components/SiteNav";
-import { ThemeFeedbackToast } from "@/components/ThemeFeedbackToast";
 import "./globals.css";
+
+/* Self-hosted at build time: no font request leaves the browser. */
+const display = Oxanium({
+  subsets: ["latin"],
+  variable: "--font-oxanium",
+  display: "swap",
+});
+const mono = JetBrains_Mono({
+  subsets: ["latin"],
+  variable: "--font-jetbrains",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: {
@@ -23,8 +35,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#edf0f8" },
-    { media: "(prefers-color-scheme: dark)", color: "#080c1b" },
+    { media: "(prefers-color-scheme: light)", color: "#edf0f6" },
+    { media: "(prefers-color-scheme: dark)", color: "#0c1224" },
   ],
 };
 
@@ -44,7 +56,12 @@ const themeInit = `(function () {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" data-theme="light" suppressHydrationWarning>
+    <html
+      lang="en"
+      data-theme="light"
+      className={`${display.variable} ${mono.variable}`}
+      suppressHydrationWarning
+    >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
       </head>
@@ -55,7 +72,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         </a>
         <SiteNav />
         <InteractionFeedback />
-        <ThemeFeedbackToast />
+
         <main id="main">{children}</main>
       </body>
     </html>

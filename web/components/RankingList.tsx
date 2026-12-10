@@ -116,9 +116,14 @@ export function RankingRows({
       justSettled.current || expanded.size > 0 || moving.current.size > 0;
     // Places are measured against the board itself, so neither scrolling
     // nor anything arriving above it reads as a rank change.
-    const origin = list.current?.getBoundingClientRect().top ?? 0;
+    const board = list.current;
+    const box = board?.getBoundingClientRect();
+    const origin = box?.top ?? 0;
+    // Client rects are screen pixels; page zoom on large displays makes
+    // them larger than the CSS pixels a transform moves by.
+    const scale = (box && board?.offsetHeight ? box.height / board.offsetHeight : 1) || 1;
     for (const [id, el] of rows.current) {
-      const top = el.getBoundingClientRect().top - origin;
+      const top = (el.getBoundingClientRect().top - origin) / scale;
       next.set(id, top);
       const was = tops.current.get(id);
       if (was === undefined || Math.abs(was - top) < 1) continue;
