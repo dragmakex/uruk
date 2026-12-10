@@ -14,7 +14,7 @@ import {
   type StageMode,
   type StageRect,
 } from "./ResearcherStage";
-import { ThemeFeedbackToast } from "./ThemeFeedbackToast";
+
 import { ThemeToggle } from "./ThemeToggle";
 
 beforeEach(() => {
@@ -355,14 +355,13 @@ describe("layoutStage", () => {
   });
 });
 
-describe("Theme feedback", () => {
-  it("confirms a light/dark switch with a concise HUD", async () => {
+describe("Theme switch", () => {
+  it("changes the theme without showing a feedback toast", async () => {
     const user = userEvent.setup();
     render(
       <>
         <InteractionFeedback />
         <ThemeToggle />
-        <ThemeFeedbackToast />
       </>,
     );
 
@@ -370,6 +369,7 @@ describe("Theme feedback", () => {
     await user.click(modeBtn);
     expect(modeBtn).toHaveClass("is-clicking");
     expect(document.documentElement.dataset.theme).toBe("dark");
-    expect(screen.getByRole("status")).toHaveTextContent(/^Dark$/);
+    expect(document.querySelector(".theme-hud-region")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });

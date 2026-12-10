@@ -51,10 +51,6 @@ export function ThemeToggle() {
         }
         setTheme(next);
       },
-      {
-        id: next,
-        label: next === "dark" ? "Dark" : "Light",
-      },
     );
   }
 

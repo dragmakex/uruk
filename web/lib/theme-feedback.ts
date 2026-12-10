@@ -1,10 +1,3 @@
-export interface ThemeFeedbackDetail {
-  id: "light" | "dark";
-  label: string;
-}
-
-export const THEME_FEEDBACK_EVENT = "uruk:theme-feedback";
-
 interface ViewTransitionLike {
   ready: Promise<void>;
   finished: Promise<void>;
@@ -17,12 +10,11 @@ type DocumentWithTransition = Document & {
 /**
  * Applies a light/dark DOM mutation with an Apple-style circular radial
  * reveal from the clicked control (via the View Transitions API when supported,
- * falling back cleanly to a smooth CSS crossfade) and emits a feedback toast event.
+ * falling back cleanly to a smooth CSS crossfade).
  */
 export function applyThemeWithFeedback(
   originEl: HTMLElement | null,
   applyMutation: () => void,
-  feedback: ThemeFeedbackDetail,
 ): void {
   const reducedMotion =
     typeof window !== "undefined" &&
@@ -30,14 +22,6 @@ export function applyThemeWithFeedback(
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const doc = document as DocumentWithTransition;
-
-  const emitToast = () => {
-    window.dispatchEvent(
-      new CustomEvent<ThemeFeedbackDetail>(THEME_FEEDBACK_EVENT, {
-        detail: feedback,
-      }),
-    );
-  };
 
   if (
     !reducedMotion &&
@@ -65,7 +49,6 @@ export function applyThemeWithFeedback(
       transition.finished.finally(() => {
         delete root.dataset.themeReveal;
       });
-      emitToast();
       return;
     } catch {
       delete root.dataset.themeReveal;
@@ -81,5 +64,4 @@ export function applyThemeWithFeedback(
     }, 340);
   }
   applyMutation();
-  emitToast();
 }
