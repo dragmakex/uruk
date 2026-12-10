@@ -559,10 +559,9 @@
   font-size: 13px;
   color: var(--muted);
   line-height: 1.42;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .stage-response-actions {
