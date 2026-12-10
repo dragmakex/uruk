@@ -7,6 +7,10 @@ vi.mock("@/lib/server-identity", () => ({
   identityCookieHeader: vi.fn().mockResolvedValue(""),
 }));
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn() }),
+}));
+
 function source(overrides: Partial<SourceView> = {}): SourceView {
   return {
     id: "src_1",
@@ -112,7 +116,7 @@ describe("LibraryPage", () => {
     expect(screen.queryByRole("navigation", { name: "library pages" })).toBeNull();
   });
 
-  it("renders a GET filter form preserving the active values", async () => {
+  it("renders the filters with the active values and no Filter button", async () => {
     stubLibrary(0);
     render(
       await LibraryPage({
@@ -123,6 +127,7 @@ describe("LibraryPage", () => {
     expect(access).toHaveValue("full_text");
     expect(screen.getByLabelText("Origin")).toHaveValue("");
     expect(screen.getByLabelText("Metadata")).toHaveValue("heat");
+    expect(screen.queryByRole("button", { name: "Filter" })).toBeNull();
   });
 
   it("links each source to its detail page under its run", async () => {

@@ -51,8 +51,8 @@ runner has no jsdom environment and is not used here).
 
 `app/globals.css` carries the original console's light and dark duals,
 navy palette and 26px dotted technical canvas under the Supervisor stage:
-flat surfaces with near-square corners, one-pixel navy hairlines, pill
-controls, dashed boxes for idle states, and monospace microcopy. The stage
+flat surfaces and rectangular controls with near-square corners, one-pixel
+navy hairlines, dashed boxes for idle states, and monospace microcopy. The stage
 wears registration corners in the same hairline. Tokens are CSS custom
 properties switched on `<html data-theme>`; an inline script applies the
 stored or system theme before first paint.

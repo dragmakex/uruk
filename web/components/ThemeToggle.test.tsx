@@ -15,6 +15,13 @@ describe("ThemeToggle", () => {
     expect(renderToString(<ThemeToggle />)).not.toContain(">Theme<");
   });
 
+  it("renders icon-only with an accessible name and no visible label text", () => {
+    render(<ThemeToggle />);
+    const button = screen.getByRole("button", { name: "Dark" });
+    expect(button.textContent?.trim()).toBe("");
+    expect(button.querySelector("svg")).not.toBeNull();
+  });
+
   it("is labeled Dark when clicking it will enable dark mode", () => {
     render(<ThemeToggle />);
     expect(screen.getByRole("button", { name: "Dark" })).toBeInTheDocument();

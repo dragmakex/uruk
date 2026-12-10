@@ -2059,10 +2059,6 @@ export function ResearcherStage({
   const leadHovered = hoveredRole === "supervisor";
   const leadHappyEyes = leadGesture?.kind === "cheer";
   const leadEyesClosed = leadBlinking || leadHappyEyes;
-  const leadShowBlush =
-    leadHovered ||
-    leadGesture?.kind === "cheer" ||
-    leadGesture?.kind === "eureka";
   const leadAntennaActive =
     leadHovered ||
     leadGesture?.kind === "eureka" ||
@@ -2227,27 +2223,6 @@ export function ResearcherStage({
                           <path d="M332 205 Q355 192 382 203 L382 226 L332 226 Z" />
                         </clipPath>
                       </defs>
-
-                      <m.g
-                        initial={false}
-                        animate={{ opacity: leadShowBlush ? 0.48 : 0 }}
-                        transition={{ duration: 0.25 }}
-                      >
-                        <ellipse
-                          cx={248}
-                          cy={234}
-                          rx={18}
-                          ry={8.5}
-                          fill="#f28da2"
-                        />
-                        <ellipse
-                          cx={368}
-                          cy={234}
-                          rx={18}
-                          ry={8.5}
-                          fill="#f28da2"
-                        />
-                      </m.g>
 
                       {!leadEyesClosed && (
                         <>

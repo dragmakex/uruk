@@ -94,9 +94,9 @@
   opacity: 0.85;
 }
 
-/* Signature Apple iMessage bubble shape (soft 20px corners, crisp tail corner bottom-left) */
+/* Message bubble: rectangular like every surface, with a sharp tail corner. */
 .thought-bubble {
-  border-radius: 20px 20px 20px 6px;
+  border-radius: var(--radius-md) var(--radius-md) var(--radius-md) 1px;
   border: var(--hairline) solid var(--glass-border);
   background: linear-gradient(
     180deg,
@@ -192,7 +192,7 @@
 
   .thought-bubble {
     padding: 10px 12px 9px;
-    border-radius: 16px 16px 16px 5px;
+    border-radius: var(--radius-md) var(--radius-md) var(--radius-md) 1px;
   }
 }
 

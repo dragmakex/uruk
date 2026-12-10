@@ -1,6 +1,7 @@
 import { Button } from "@/components/Button";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { LibraryFilterBar } from "@/components/LibraryFilterBar";
 import { ApiDown } from "@/components/ApiDown";
 import { PageLinks, readPage, requestedPage } from "@/components/PageLinks";
 import { ApiFailure, fetchLibrary } from "@/lib/api";
@@ -104,43 +105,13 @@ export default async function LibraryPage({
         </Button>
       </div>
 
-      <form method="get" className="filter-bar" aria-label="Filter sources">
-        <div className="filter-field">
-          <label htmlFor="filter-access">Access</label>
-          <select id="filter-access" name="access" defaultValue={params.access ?? ""}>
-            <option value="">any</option>
-            {ACCESS_LEVELS.map((level) => (
-              <option key={level} value={level}>
-                {level.replace(/_/g, " ")}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="filter-field">
-          <label htmlFor="filter-origin">Origin</label>
-          <select id="filter-origin" name="origin" defaultValue={params.origin ?? ""}>
-            <option value="">any</option>
-            {ORIGIN_KINDS.map((kind) => (
-              <option key={kind} value={kind}>
-                {kind.replace(/_/g, " ")}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="filter-field filter-grow">
-          <label htmlFor="filter-q">Metadata</label>
-          <input
-            id="filter-q"
-            name="q"
-            type="text"
-            defaultValue={params.q ?? ""}
-            placeholder="title, authors, identifier"
-          />
-        </div>
-        <Button type="submit" variant="outline" size="sm">
-          Filter
-        </Button>
-      </form>
+      <LibraryFilterBar
+        access={params.access ?? ""}
+        origin={params.origin ?? ""}
+        q={params.q ?? ""}
+        accessLevels={ACCESS_LEVELS}
+        originKinds={ORIGIN_KINDS}
+      />
 
       {total === 0 ? (
         filtered ? (

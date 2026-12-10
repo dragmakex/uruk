@@ -55,6 +55,7 @@ export function ThemeToggle() {
   }
 
   const isDark = theme === "dark";
+  const nextLabel = isDark ? "Light" : "Dark";
 
   return (
     <Button
@@ -63,6 +64,8 @@ export function ThemeToggle() {
       size="xs"
       onClick={toggle}
       className="theme-toggle-btn"
+      aria-label={nextLabel}
+      title={isDark ? "Switch to light mode" : "Switch to dark mode"}
     >
       <span
         key={isDark ? "sun" : "moon"}
@@ -71,12 +74,12 @@ export function ThemeToggle() {
       >
         {isDark ? (
           <svg
-            width="13"
-            height="13"
+            width="16"
+            height="16"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="2.2"
+            strokeWidth="2.1"
             strokeLinecap="round"
             strokeLinejoin="round"
           >
@@ -85,12 +88,12 @@ export function ThemeToggle() {
           </svg>
         ) : (
           <svg
-            width="13"
-            height="13"
+            width="16"
+            height="16"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="2.2"
+            strokeWidth="2.1"
             strokeLinecap="round"
             strokeLinejoin="round"
           >
@@ -98,7 +101,6 @@ export function ThemeToggle() {
           </svg>
         )}
       </span>
-      <span>{isDark ? "Light" : "Dark"}</span>
     </Button>
   );
 }

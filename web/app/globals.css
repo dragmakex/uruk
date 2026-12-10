@@ -1,7 +1,7 @@
 /*
  * URUKAI design system: the technical dotted canvas and navy palette of the
  * original console, carrying the Supervisor stage. Surfaces are flat and
- * near-square, edged by one-pixel navy hairlines; controls stay pills; idle
+ * near-square, edged by one-pixel navy hairlines; controls are rectangles; idle
  * boxes are dashed; microcopy is monospace.
  *
  * Type: Oxanium (a squared, technical display face) for everything set in
@@ -23,7 +23,7 @@
 
   /* The page column: the nav pill defines it, everything else lines up. */
   --page-max: 1520px;
-  --page-gutter: 24px;
+  --page-gutter: clamp(20px, 3vw, 36px);
   --page-inline: max(
     var(--page-gutter),
     env(safe-area-inset-left),
@@ -32,18 +32,19 @@
   --page-width: min(100% - 2 * var(--page-inline), var(--page-max));
 
   /* Layout constants shared across themes. */
-  --nav-height: 68px;
+  --nav-height: 74px;
   /* Set by the live run page while its sticky header is on screen. */
   --run-head-height: 0px;
   --hairline: 1px;
   --surface-pad: 24px;
 
-  /* Blueprint geometry: near-square surfaces, pill controls. */
+  /* Blueprint geometry: rectangular surfaces and controls, softened by a
+     few pixels. `--radius-pill` names the control shape, not a pill. */
   --radius-xs: 3px;
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
-  --radius-pill: 9999px;
+  --radius-pill: var(--radius-sm);
 
   /* Liquid Glass material physics */
   --glass-blur: 26px;
@@ -263,7 +264,7 @@ a {
   position: sticky;
   top: 0;
   z-index: 40;
-  padding: max(10px, env(safe-area-inset-top)) var(--page-inline) 0;
+  padding: max(14px, env(safe-area-inset-top)) var(--page-inline) 0;
   pointer-events: none;
 }
 
@@ -275,8 +276,8 @@ a {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  min-height: 54px;
-  padding: 8px 12px 8px 16px;
+  min-height: 56px;
+  padding: 8px 14px;
   border-radius: var(--radius-pill);
   background: var(--surface);
   border: var(--hairline) solid var(--glass-border);
@@ -316,7 +317,7 @@ a {
   width: 34px;
   height: 34px;
   flex: 0 0 34px;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   box-shadow: var(--glass-outline-shadow);
   transition: transform 240ms var(--ease-spring);
 }
@@ -390,9 +391,25 @@ a {
 .nav-theme-controls {
   display: inline-flex;
   align-items: center;
-  margin-left: 4px;
+  margin-left: 6px;
   padding-left: 12px;
   border-left: var(--hairline) solid var(--line-soft);
+}
+
+/* Square icon-only theme button: a sun or a moon, no label. */
+.nav-links .theme-toggle-btn {
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0;
+}
+
+@media (pointer: coarse) {
+  .nav-links .theme-toggle-btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+  }
 }
 
 .theme-toggle-icon {
@@ -444,7 +461,7 @@ a {
 .canvas {
   width: var(--page-width);
   margin: 0 auto;
-  padding: 32px 0 96px;
+  padding: 36px 0 96px;
 }
 
 .page-head {
@@ -660,7 +677,7 @@ a {
   }
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 1200px) {
   .btn--cta {
     font-size: 16px;
     height: 52px;
@@ -1127,7 +1144,7 @@ a {
 
 .num-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(152px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(152px, 100%), 1fr));
   gap: 16px;
 }
 
@@ -1271,26 +1288,6 @@ a {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-.preview-box {
-  border-bottom: 0;
-}
-
-.preview-grid {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 72ch);
-  gap: 8px 24px;
-  margin: 0 0 16px;
-}
-
-.preview-grid dd {
-  margin: 0;
-  font-size: 14px;
-}
-
-.preview-box > p {
-  margin: 0;
 }
 
 /* ---------- run header (sticky Liquid Glass ribbon) ---------- */
@@ -1952,7 +1949,7 @@ a {
 
 .manifest-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
   gap: 0;
   margin: 0 0 24px;
   overflow: hidden;
@@ -2002,7 +1999,7 @@ a {
 
 .filter-grow {
   flex: 1;
-  min-width: 200px;
+  min-width: min(200px, 100%);
 }
 
 .hit-list,
@@ -2303,9 +2300,9 @@ a {
 
 @media (max-width: 767px) {
   :root {
-    --page-gutter: 12px;
-    --nav-height: 64px;
-    --surface-pad: 16px;
+    --page-gutter: 16px;
+    --nav-height: 70px;
+    --surface-pad: 18px;
     --glass-blur: 14px;
     --glass-saturate: 145%;
   }
@@ -2317,13 +2314,13 @@ a {
   }
 
   .site-nav {
-    padding-top: max(8px, env(safe-area-inset-top));
+    padding-top: max(12px, env(safe-area-inset-top));
   }
 
   .site-nav-inner {
     gap: 8px;
-    min-height: 52px;
-    padding: 4px 8px;
+    min-height: 56px;
+    padding: 8px 12px;
   }
 
   .wordmark {
@@ -2335,7 +2332,7 @@ a {
   }
 
   .nav-links {
-    gap: 4px;
+    gap: 6px;
     margin-left: auto;
   }
 
@@ -2344,12 +2341,12 @@ a {
   }
 
   .nav-theme-controls {
-    margin-left: 0;
-    padding-left: 8px;
+    margin-left: 2px;
+    padding-left: 10px;
   }
 
   .canvas {
-    padding: 24px 0 max(64px, env(safe-area-inset-bottom));
+    padding: 28px 0 max(72px, env(safe-area-inset-bottom));
   }
 
   .run-head {
@@ -2390,7 +2387,11 @@ a {
   }
 
   .panel-foot .btn {
-    flex: 1 1 140px;
+    flex: 1 1 168px;
+  }
+
+  .filter-grow {
+    min-width: 0;
   }
 
   .empty-state,
@@ -2492,51 +2493,60 @@ a {
   }
 }
 
-/* Compact phones: the theme switch shows its icon alone, name intact. */
+/* Compact phones: keep generous inner nav breathing room while fitting cleanly. */
 @media (max-width: 414px) {
+  .site-nav-inner {
+    padding: 7px 10px;
+    gap: 6px;
+  }
+
+  .nav-links {
+    gap: 4px;
+  }
+
   .nav-links a.nav-pill {
     padding: 0 8px;
   }
 
   .nav-links a.nav-start {
-    padding-inline: 12px;
+    padding-inline: 14px;
   }
 
-  .nav-links .theme-toggle-btn {
-    padding-inline: 0;
-    min-width: 36px;
-  }
-
-  .nav-links .theme-toggle-btn > span:not(.theme-toggle-icon) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
+  .nav-theme-controls {
+    margin-left: 0;
+    padding-left: 8px;
   }
 }
 
-@media (max-width: 414px) and (pointer: coarse) {
-  .nav-links .theme-toggle-btn {
-    min-width: 44px;
+/* Narrow phones (320px-385px): "Start research" keeps its first word so the
+   nav pill preserves concentric padding around the theme icon button. */
+@media (max-width: 385px) {
+  :root {
+    --page-gutter: 12px;
+    --surface-pad: 16px;
   }
-}
 
-/* The narrowest phones: "Start research" keeps its first word. */
-@media (max-width: 359px) {
   .nav-start-rest {
     display: none;
+  }
+
+  .nav-links a.nav-pill {
+    padding: 0 6px;
+  }
+
+  .nav-links a.nav-start {
+    padding-inline: 12px;
   }
 }
 
 /* Fold & ultra-narrow phones (280px-315px) */
 @media (max-width: 315px) {
   :root {
-    --page-gutter: 4px;
+    --page-gutter: 8px;
   }
 
   .site-nav-inner {
-    padding: 4px;
+    padding: 6px 8px;
     gap: 4px;
   }
 
@@ -2547,7 +2557,7 @@ a {
 
   .nav-theme-controls {
     border-left: 0;
-    padding-left: 0;
+    padding-left: 2px;
   }
 }
 
