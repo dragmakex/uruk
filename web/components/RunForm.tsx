@@ -387,7 +387,7 @@ export function RunForm() {
 
           <div className="panel-section">
             <fieldset className="bare-fieldset">
-              <legend className="section-label">Ranking</legend>
+              <legend className="section-label">Generation &amp; ranking</legend>
               <div className="choice-grid" role="presentation">
                 <label className={`choice${ranking === "simple" ? " is-selected" : ""}`}>
                   <input
