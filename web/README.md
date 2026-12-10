@@ -49,17 +49,20 @@ runner has no jsdom environment and is not used here).
 
 ## Design system
 
-`app/globals.css` reproduces the reference pages: light and dark duals,
-dotted technical canvas, exact square geometry (a global
-`border-radius: 0`), one-pixel navy borders, filled headers for thinking
-agents, dashed boxes for idle ones, and monospace microcopy. Tokens are
-CSS custom properties switched on `<html data-theme>`; an inline script
-applies the stored or system theme before first paint.
+`app/globals.css` carries the original console's light and dark duals,
+navy palette and 26px dotted technical canvas under the Supervisor stage:
+flat surfaces with near-square corners, one-pixel navy hairlines, pill
+controls, dashed boxes for idle states, and monospace microcopy. The stage
+wears registration corners in the same hairline. Tokens are CSS custom
+properties switched on `<html data-theme>`; an inline script applies the
+stored or system theme before first paint.
 
 Honesty notes:
 
-- The reference's typefaces are not identified or licensed, so the system
-  sans and mono stacks stand in. No external font or CDN is loaded.
+- Type is Oxanium (display and UI) and JetBrains Mono (microcopy), both
+  open-licensed (SIL OFL) and self-hosted by `next/font`: they are fetched
+  once at build time and served from this app, so no request leaves the
+  browser for a font CDN.
 - The reference form shows an "est. 4 min" estimate; this UI shows the
   real budget that is actually sent (`budget 200 model calls, 60 min, 10
   rounds`) because the engine records budgets, not duration estimates.
