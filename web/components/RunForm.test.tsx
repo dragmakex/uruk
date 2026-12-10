@@ -104,11 +104,16 @@ describe("RunForm", () => {
   it("has a single start action and no preview", () => {
     render(<RunForm />);
 
+    expect(screen.getByText("Generation & ranking")).toBeInTheDocument();
+    expect(screen.queryByText("Ranking", { exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /^Task/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /^Campaign/ })).not.toBeInTheDocument();
     const footer = screen
       .getByRole("button", { name: "Start research" })
       .closest(".panel-foot");
     expect(footer?.children).toHaveLength(1);
     expect(screen.queryByRole("button", { name: /Preview/ })).not.toBeInTheDocument();
+    expect(startRunMock).not.toHaveBeenCalled();
     expect(screen.queryByText(/limits: 200 model calls/)).not.toBeInTheDocument();
   });
 
