@@ -111,8 +111,9 @@ async fn ungrounded_generation_is_marked_provisional() {
 #[tokio::test]
 async fn fabricated_citations_are_dropped_and_real_ones_become_evidence() {
     let reply = serde_json::json!({
-        "assessment_text": "well supported by the literature",
-        "proposed_assessment": "plausible",
+        "assessment_text": "The readable source supplies background context, not direct confirmation of the central claim.",
+        "verdict": "pass",
+        "novelty_assessment": "No hypothesis-specific external literature search was available. Within the single supplied readable source, only background context was identified; this does not establish novelty relative to the wider literature or exclude prior work.",
         "evidence": [
             {"source_id": "src_does_not_exist", "locator": "p. 7",
              "claim": "the central claim", "relation": "supports",
@@ -136,6 +137,7 @@ async fn fabricated_citations_are_dropped_and_real_ones_become_evidence() {
         ..f
     };
     let item = seed_item(&f, "candidate").await;
+    seed_review(&f, &item).await;
     let ctx = context(&f, CancellationToken::new());
 
     let reviewed = reflection::review(&ctx, &item, ReviewStrategy::Full, None)
@@ -229,6 +231,8 @@ async fn incomparable_candidates_do_not_produce_a_winner() {
 
     let a = seed_item(&f, "alpha").await;
     let b = seed_item(&f, "beta").await;
+    seed_review(&f, &a).await;
+    seed_review(&f, &b).await;
     f.store.ensure_rating(&a.id, &f.plan.id).await.unwrap();
     f.store.ensure_rating(&b.id, &f.plan.id).await.unwrap();
 
@@ -267,10 +271,17 @@ async fn unparseable_output_never_becomes_a_record() {
 
     let a = seed_item(&f, "alpha").await;
     let b = seed_item(&f, "beta").await;
+    seed_review(&f, &a).await;
+    seed_review(&f, &b).await;
     let ctx = context(&f, CancellationToken::new());
 
     let result = ranking::compare(&ctx, &a, &b, MatchMethod::Pairwise, 3, None).await;
     assert!(result.is_err(), "free text must not be parsed as a verdict");
+    assert_eq!(
+        f.provider.call_count(),
+        1,
+        "the malformed reply must reach parsing"
+    );
     assert_eq!(
         f.store.list_matches(&f.run_id).await.unwrap().len(),
         0,

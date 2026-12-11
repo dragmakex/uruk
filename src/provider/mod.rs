@@ -450,6 +450,7 @@ fn no_provider_deliverable() -> String {
 /// Stand-in review used when no model provider is configured.
 fn no_provider_review() -> String {
     serde_json::json!({
+        "verdict": "uncertain",
         "assessment_text": "No model provider is configured for this run, so no review was performed.",
         "objections": [],
         "unknowns": ["No model provider was configured."],

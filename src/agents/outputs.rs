@@ -298,6 +298,21 @@ impl GeneratedHypothesis {
         if self.title.trim().is_empty() {
             return Err(Error::validation("generated hypothesis has no title"));
         }
+        if self.predictions.is_empty() || self.predictions.iter().any(|s| s.trim().is_empty()) {
+            return Err(Error::validation(
+                "generated hypothesis needs explicit testable predictions",
+            ));
+        }
+        if self.falsifiers.is_empty() || self.falsifiers.iter().any(|s| s.trim().is_empty()) {
+            return Err(Error::validation(
+                "generated hypothesis needs explicit falsification criteria",
+            ));
+        }
+        if self.validation_plan.trim().is_empty() {
+            return Err(Error::validation(
+                "generated hypothesis needs a validation plan",
+            ));
+        }
         Ok(())
     }
 }
@@ -351,6 +366,10 @@ pub struct RawObjection {
     #[serde(default)]
     pub fatal: bool,
     #[serde(default)]
+    pub fundamental: bool,
+    #[serde(default)]
+    pub rationale: Option<String>,
+    #[serde(default)]
     pub targets: Option<String>,
     #[serde(default)]
     pub suggested_check: Option<String>,
@@ -361,6 +380,8 @@ impl From<RawObjection> for Objection {
         Objection {
             description: r.description,
             fatal: r.fatal,
+            fundamental: r.fundamental,
+            rationale: r.rationale,
             targets: r.targets,
             suggested_check: r.suggested_check,
         }
@@ -429,6 +450,11 @@ impl RawExecRequest {
 pub struct ReviewOutput {
     pub assessment_text: String,
     #[serde(default)]
+    pub verdict: Option<ReviewVerdict>,
+    /// Bounded novelty verdict for a full review, not a claim of exhaustive search.
+    #[serde(default)]
+    pub novelty_assessment: Option<String>,
+    #[serde(default)]
     pub evidence: Vec<RawEvidence>,
     #[serde(default)]
     pub objections: Vec<RawObjection>,
@@ -463,8 +489,73 @@ impl ReviewOutput {
                 ));
             }
         }
+        for objection in &self.objections {
+            if objection.description.trim().is_empty() {
+                return Err(Error::validation("review objection has no description"));
+            }
+            if objection.fatal
+                && (!objection.fundamental
+                    || !objection
+                        .targets
+                        .as_deref()
+                        .is_some_and(|s| !s.trim().is_empty())
+                    || !objection
+                        .rationale
+                        .as_deref()
+                        .is_some_and(|s| !s.trim().is_empty()))
+            {
+                return Err(Error::validation(
+                    "a fatal objection requires a fundamental assumption target and rationale; repairable errors are not fatal",
+                ));
+            }
+        }
         for r in &self.execution_requests {
             r.validate()?;
+        }
+        Ok(())
+    }
+
+    /// Validate strategy-specific verdict and evidence semantics at generation.
+    pub fn validate_for(&self, strategy: ReviewStrategy) -> Result<()> {
+        self.validate()?;
+        if matches!(
+            strategy,
+            ReviewStrategy::Initial | ReviewStrategy::DeepVerification
+        ) {
+            let verdict = self.verdict.ok_or_else(|| {
+                Error::validation(
+                    "initial and deep verification reviews require an explicit verdict",
+                )
+            })?;
+            let fatal = self.objections.iter().any(|o| o.fatal);
+            if fatal && verdict != ReviewVerdict::Reject {
+                return Err(Error::validation(
+                    "a fatal fundamental failure requires a reject verdict",
+                ));
+            }
+            if strategy == ReviewStrategy::DeepVerification
+                && verdict == ReviewVerdict::Reject
+                && !fatal
+            {
+                return Err(Error::validation(
+                    "deep verification rejection requires a fatal fundamental assumption failure; repairable errors remain uncertain",
+                ));
+            }
+        }
+        if strategy == ReviewStrategy::Initial && !self.evidence.is_empty() {
+            return Err(Error::validation(
+                "initial screening cannot claim to have consulted evidence",
+            ));
+        }
+        if strategy == ReviewStrategy::Full
+            && !self
+                .novelty_assessment
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty())
+        {
+            return Err(Error::validation(
+                "full review requires a novelty assessment limited to available coverage",
+            ));
         }
         Ok(())
     }

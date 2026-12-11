@@ -26,6 +26,24 @@ pub struct Proximity {
     pub material_differences: Vec<String>,
 }
 
+impl Proximity {
+    /// Durable graph relation, including distinct assessments that replace old edges.
+    pub fn edge(&self) -> crate::store::ProximityEdge {
+        let (relation, similarity) = match self.relation {
+            ProximityRelation::Distinct => ("distinct", 0.0),
+            ProximityRelation::Related => ("related", 0.5),
+            ProximityRelation::Duplicate => ("duplicate", 1.0),
+        };
+        crate::store::ProximityEdge {
+            item_a: self.a.clone(),
+            item_b: self.b.clone(),
+            similarity,
+            relation: relation.to_string(),
+            rationale: self.rationale.clone(),
+        }
+    }
+}
+
 /// Cheap structural overlap, used to pick which pairs are worth a model call.
 ///
 /// Jaccard similarity over content word sets. Deliberately crude: it only
@@ -174,14 +192,15 @@ pub fn build_clusters(
     }
 
     groups
-        .into_iter()
-        .map(|(root, members)| {
+        .into_values()
+        .map(|members| {
             // Prefer a label the model suggested for a member of this group.
             let label = relations
                 .iter()
                 .find(|r| {
-                    r.cluster_label.is_some()
-                        && index_of(&r.a).map(|i| find(&mut parent.clone(), i)) == Some(root)
+                    r.relation != ProximityRelation::Distinct
+                        && r.cluster_label.is_some()
+                        && members.iter().any(|&i| items[i].id == r.a)
                 })
                 .and_then(|r| r.cluster_label.clone())
                 .unwrap_or_else(|| items[members[0]].title.clone());

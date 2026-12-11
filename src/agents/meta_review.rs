@@ -331,9 +331,10 @@ async fn render_records(ctx: &AgentContext) -> Result<String> {
         }
     }
 
-    Ok(if out.is_empty() {
-        "(no records yet)".to_string()
-    } else {
-        out
-    })
+    if out.is_empty() {
+        out.push_str("(no records yet)\n\n");
+    }
+    out.push_str("## Failed or incomplete checks\n\n");
+    out.push_str(&render_failed_checks(ctx).await?);
+    Ok(out)
 }

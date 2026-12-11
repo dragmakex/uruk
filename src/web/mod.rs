@@ -76,6 +76,9 @@ pub struct WebConfig {
     /// an HTTPS reverse proxy must set it (`URUK_COOKIE_SECURE=true`,
     /// parsed by [`cookie_secure_from_env`]).
     pub cookie_secure: bool,
+    /// Scheduler policy and concurrency, injected per server. `serve`
+    /// validates environment worker settings before opening the store.
+    pub scheduler: crate::runtime::SchedulerConfig,
 }
 
 impl Default for WebConfig {
@@ -90,6 +93,7 @@ impl Default for WebConfig {
             max_uploads_per_owner: 32,
             reconcile_interval: Duration::from_secs(5),
             cookie_secure: false,
+            scheduler: crate::runtime::SchedulerConfig::default(),
         }
     }
 }
@@ -411,7 +415,8 @@ pub struct ServeOptions {
 /// sweeps for runs that belong on the queue but are not on it on
 /// [`WebConfig::reconcile_interval`]. A restart changes nothing about the
 /// queue: the interrupted head is resumed first, then the rest in order.
-pub async fn serve(opts: ServeOptions) -> Result<()> {
+pub async fn serve(mut opts: ServeOptions) -> Result<()> {
+    opts.config.scheduler.limits = crate::runtime::ConcurrencyLimits::from_env()?;
     let _lock = ProjectLock::acquire(&opts.project)?;
     let store = Store::open(opts.project.join(STATE_DB_RELATIVE)).await?;
     crate::diagnostics::interrupt_leftovers(&store).await?;

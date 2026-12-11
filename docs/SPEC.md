@@ -281,9 +281,45 @@ Ground / generate → reflect → compare → evolve → meta-review → next re
 
 This is not a global stage barrier. Separate items can be generated, reviewed, tested, or ranked concurrently. Dependencies are local: review needs its target, analysis needs its data, comparison needs reviewed candidates, and an experiment needs its protocol.
 
-Supervisor selects eligible work using non-negative weights informed by missing reviews, new evidence, uncertain assumptions, tournament coverage, underexplored clusters, and estimated information gain per cost. Reserve some exploration capacity so low-ranked or new directions cannot starve. Numerical weights are Urukai configuration, not paper-prescribed constants.
+The scheduler maintains a bounded runnable window (four workers by default).
+Each completion commits before its slot is refilled; slow independent tasks
+do not impose a batch barrier. Worker width is independent of the four model
+dispatch credits in each campaign round. Round credits survive retries and
+restarts. Increasing worker width changes overlap, not the research budget.
 
-Following 2025 §§3.2–3.3, persist periodic summary snapshots: candidates generated/awaiting review, review and match coverage, cluster coverage, task failures, resource use, and outcomes by Generation/Evolution strategy. Track novelty/feasibility objections and external-evidence results separately from debate wins. Use these summaries to adjust work weights and identify diminishing returns; do not optimize the scheduler solely for increasing Elo.
+Approved computational checks are durably queued, including when their lane
+is busy or their target is later rejected. Checks and zero-call source
+acquisitions do not consume model-round credits. The finite accepted backlog
+drains after model-call or round exhaustion, subject to cancellation and failed
+prerequisites. Model and tool
+lanes share workers fairly; waiting checks never occupy model slots. A worker
+panic settles that task from its durable call ledger without aborting siblings.
+Scientific writes and budget settlement remain serialized and atomic.
+
+These are scheduling guarantees, not guarantees of scientific novelty, depth,
+or correctness. Permissions, failed prerequisites, cancellation, and configured
+limits can leave checks incomplete; missing results must never be described as
+successful validation. Only work independent of an unfinished check may proceed
+without its result, as enforced by its declared dependencies and evidence gates.
+Unfinished selected checks are closed before final synthesis so it sees their
+status, and the deterministic report lists incomplete computational checks
+explicitly. Completion of a campaign is not completion of every requested check.
+
+Supervisor samples eligible work using seeded, non-negative role and strategy
+weights, adjusted from completed task outcomes and initial-screen acceptance.
+Weights are normalized within roles so a large review backlog does not crowd
+out exploration. Untried and unsuccessful strategies retain a positive prior;
+there is no fixed exploration quota and no round-parity strategy switch.
+Scientific correctness and novelty are not inferred from Elo gains.
+
+Independent generation trials, comparisons and evolution tasks may overlap.
+Generation and evolution share a candidate-opportunity ceiling derived from
+working model calls, counting both persisted candidates and in-flight producers.
+Every new candidate requires its own screening; no fixed twelve-item cutoff
+limits exploration. Full reviews and grounded evolution wait for their
+hypothesis-specific permitted search and acquisition tasks to settle, including
+deduplicated acquisitions shared with other searches. Failed discovery is
+disclosed as limited coverage rather than a successful novelty check.
 
 The published Generation and Ranking debate prompts (Figs. A.2, A.5) target 3–5 conversational turns, capped at 10. Urukai counts a turn as one model contribution and enforces the cap in Rust, with stricter model-call and iteration limits taking precedence. Tool calls are reported but not capped. A debate can finish earlier or return partial/insufficient-basis output at the cap.
 

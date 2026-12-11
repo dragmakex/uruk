@@ -29,9 +29,17 @@ Procedure:
 Assessing assumptions in separate contexts reduces anchoring. It does not make
 these judgements independent empirical evidence; they remain reasoning.
 
+Return an explicit `pass`, `reject`, or `uncertain` verdict. Reject only for a
+failed fundamental assumption, with a fatal objection naming the target and
+a rationale explaining why the central claim cannot survive. A repairable
+protocol detail or an unperformed check is not fatal and cannot justify
+rejection: preserve it as an objection or uncertainty. A pass cannot coexist
+with a fatal fundamental failure.
+
 Respond with a single JSON object and no other text:
 
 {
+  "verdict": "pass" | "reject" | "uncertain",
   "assumptions": [
     {
       "assumption": "<the assumption>",
@@ -44,7 +52,9 @@ Respond with a single JSON object and no other text:
   ],
   "assessment_text": "<recombined judgement>",
   "objections": [
-    {"description": "...", "fatal": <bool>, "targets": "<which assumption>",
+    {"description": "...", "fatal": <bool>, "fundamental": <bool>,
+     "targets": "<which assumption>",
+     "rationale": "<why the central claim cannot survive this failure, or null>",
      "suggested_check": "..."}
   ],
   "unknowns": ["..."],

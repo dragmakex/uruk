@@ -890,6 +890,7 @@ async fn abstract_only_citations_carry_the_limitation() {
     };
 
     let item = seed_item(&f, "fouling hypothesis").await;
+    seed_review(&f, &item).await;
     let cancel = tokio_util::sync::CancellationToken::new();
     let reviewed = reflection::review(&context(&f, cancel), &item, ReviewStrategy::Full, None)
         .await

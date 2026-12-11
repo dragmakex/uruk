@@ -291,6 +291,24 @@ impl Store {
     /// Returns `false` if another worker already claimed it, so a task cannot
     /// be dispatched twice.
     pub async fn claim_task(&self, id: &TaskId) -> Result<bool> {
+        self.claim_task_with_round(id, None).await
+    }
+
+    /// Claim ready work while atomically charging its durable research round.
+    /// Zero-model-call work drains independently of research-round credits.
+    pub(crate) async fn claim_task_in_round(
+        &self,
+        id: &TaskId,
+        round_size: usize,
+        max_iterations: u32,
+    ) -> Result<bool> {
+        let round_size = i64::try_from(round_size.max(1))
+            .map_err(|_| Error::validation("dispatch round size exceeds SQLite integer range"))?;
+        self.claim_task_with_round(id, Some((round_size, max_iterations)))
+            .await
+    }
+
+    async fn claim_task_with_round(&self, id: &TaskId, round: Option<(i64, u32)>) -> Result<bool> {
         let mut guard = self.begin_write().await?;
         let conn = guard.conn();
 
@@ -306,6 +324,34 @@ impl Store {
         };
 
         let mut task: Task = serde_json::from_str(&body)?;
+        if let Some((round_size, max_iterations)) = round {
+            let updated = sqlx::query(
+                "UPDATE runs SET
+                    iterations = iterations + CASE WHEN ? THEN 0 WHEN dispatches_in_iteration + 1 >= ? THEN 1 ELSE 0 END,
+                    dispatches_in_iteration = CASE WHEN ? THEN dispatches_in_iteration WHEN dispatches_in_iteration + 1 >= ? THEN 0 ELSE dispatches_in_iteration + 1 END,
+                    updated_at = ?
+                 WHERE id = ? AND state != 'cancelled' AND (? OR iterations < ?)
+                   AND NOT EXISTS (
+                       SELECT 1 FROM task_deps d
+                       JOIN tasks dep ON dep.id = d.depends_on
+                       WHERE d.task_id = ? AND dep.state != 'completed'
+                   )",
+            )
+            .bind(task.reservation.model_calls == 0)
+            .bind(round_size)
+            .bind(task.reservation.model_calls == 0)
+            .bind(round_size)
+            .bind(to_rfc3339(now()))
+            .bind(task.run_id.as_str())
+            .bind(task.reservation.model_calls == 0)
+            .bind(max_iterations)
+            .bind(id.as_str())
+            .execute(&mut *conn)
+            .await?;
+            if updated.rows_affected() == 0 {
+                return Ok(false);
+            }
+        }
         task.state = TaskState::Running;
         task.attempts += 1;
         task.started_at = Some(now());
@@ -323,6 +369,22 @@ impl Store {
 
         guard.commit().await?;
         Ok(true)
+    }
+
+    /// Close a drained partial round, leaving interrupted rounds resumable.
+    pub(crate) async fn finish_partial_iteration(&self, run_id: &RunId) -> Result<Option<u32>> {
+        let mut guard = self.begin_write().await?;
+        let iteration: Option<i64> = sqlx::query_scalar(
+            "UPDATE runs SET iterations = iterations + 1, dispatches_in_iteration = 0,
+                updated_at = ?
+             WHERE id = ? AND dispatches_in_iteration > 0 RETURNING iterations",
+        )
+        .bind(to_rfc3339(now()))
+        .bind(run_id.as_str())
+        .fetch_optional(guard.conn())
+        .await?;
+        guard.commit().await?;
+        Ok(iteration.map(|value| value as u32))
     }
 
     /// Commit a task outcome and its budget settlement atomically (SPEC §9.2).
@@ -376,6 +438,42 @@ impl Store {
         Ok(refs)
     }
 
+    /// Settle a worker that exited without an outcome. Only durable logical
+    /// call attempts are charged; resends are diagnostic, never extra calls.
+    /// A failed write leaves the task running for restart reconciliation.
+    pub(crate) async fn settle_worker_loss(
+        &self,
+        id: &TaskId,
+        cancelled: bool,
+        reason: &str,
+    ) -> Result<()> {
+        let mut guard = self.begin_write().await?;
+        let conn = guard.conn();
+        if let Some(mut task) = load_open_task(conn, id).await? {
+            let started = count_attempt_rows(conn, &task, "attempt", "attempt").await?;
+            task.failure = (!cancelled).then_some(FailureKind::Worker);
+            let state = if cancelled {
+                TaskState::Cancelled
+            } else {
+                TaskState::Failed
+            };
+            finish_task_in_tx(
+                conn,
+                &mut task,
+                state,
+                CostActual {
+                    model_calls: started,
+                    ..CostActual::default()
+                },
+                Some(format!(
+                    "{reason}; {started} logical model call(s) charged at unknown cost"
+                )),
+            )
+            .await?;
+        }
+        guard.commit().await
+    }
+
     /// Put a task back to pending for a bounded retry (SPEC §6).
     ///
     /// The failed attempt's consumption is settled: "Retries are bounded and
@@ -393,7 +491,10 @@ impl Store {
             return Ok(false);
         };
 
-        settle_attempt(conn, &task, spent).await?;
+        let started = count_attempt_rows(conn, &task, "attempt", "attempt").await?;
+        let mut spent = spent.clone();
+        spent.model_calls = spent.model_calls.max(started);
+        settle_attempt(conn, &task, &spent).await?;
 
         release_leases(conn, &task).await?;
 
@@ -401,6 +502,7 @@ impl Store {
             task.error = Some(format!("{reason} (attempts exhausted: {})", task.attempts));
             release_reservation(conn, &task).await?;
             task.state = TaskState::Failed;
+            task.actual_cost = spent;
             task.finished_at = Some(now());
             store_task(conn, &task).await?;
             cancel_dependents_in_tx(conn, &task).await?;
@@ -439,9 +541,10 @@ impl Store {
         let mut uncertain = Vec::new();
         for body in rows {
             let mut task: Task = serde_json::from_str(&body)?;
-            // Tool executions may have had external effects we cannot observe;
-            // pure model calls are safe to redo.
-            let safe_to_retry = task.role != Role::Tool;
+            // Unknown tool effects must never be repeated automatically.
+            // Repeatable model work still obeys its persisted attempt cap.
+            let exhausted = task.role != Role::Tool && task.attempts >= task.max_attempts;
+            let safe_to_retry = task.role != Role::Tool && !exhausted;
 
             // Charge every model call the lost attempt had started.
             let started = count_attempt_rows(conn, &task, "attempt", "attempt").await?;
@@ -456,6 +559,14 @@ impl Store {
 
             task.state = if safe_to_retry {
                 TaskState::Pending
+            } else if exhausted {
+                task.failure = Some(FailureKind::Worker);
+                task.actual_cost = CostActual {
+                    model_calls: started,
+                    ..CostActual::default()
+                };
+                task.finished_at = Some(now());
+                TaskState::Failed
             } else {
                 uncertain.push(task.id.clone());
                 TaskState::Uncertain
@@ -464,11 +575,20 @@ impl Store {
                 "interrupted by shutdown; {started} model call(s) had been started and are \
                  charged at unknown cost; outcome of any external effect is unknown"
             ));
+            if exhausted {
+                task.error = Some(format!(
+                    "interrupted attempt exhausted the task's {} attempt(s); {started} logical model call(s) charged at unknown cost",
+                    task.max_attempts
+                ));
+            }
             if !safe_to_retry {
                 // Possible incurred cost is preserved, not assumed free.
                 release_reservation(conn, &task).await?;
             }
             store_task(conn, &task).await?;
+            if exhausted {
+                cancel_dependents_in_tx(conn, &task).await?;
+            }
         }
         guard.commit().await?;
         Ok(uncertain)
@@ -647,7 +767,9 @@ impl Store {
                 .max_model_calls
                 .saturating_sub(budget.reserve_calls_for_output)
         };
-        if usage.committed_calls() + reservation.model_calls > call_ceiling {
+        if reservation.model_calls > 0
+            && usage.committed_calls() + reservation.model_calls > call_ceiling
+        {
             return Err(Error::Budget(format!(
                 "model calls: {} committed + {} requested exceeds {} \
                  ({} of {} reserved for final output)",
@@ -962,4 +1084,378 @@ async fn usage_from(conn: &mut SqliteConnection, run_id: &RunId) -> Result<Budge
         usage.cost_usd = None;
     }
     Ok(usage)
+}
+
+#[cfg(test)]
+mod round_tests {
+    use super::*;
+    use crate::store::tests::{test_plan, test_run, test_task};
+
+    async fn seed(store: &Store) -> (Run, Vec<Task>) {
+        let (run, goal) = test_run();
+        store
+            .ensure_project(&run.project_id, "round-test")
+            .await
+            .unwrap();
+        store.create_run(&run, &goal).await.unwrap();
+        let plan = test_plan(&run.id, &goal.id);
+        store.insert_plan(&plan).await.unwrap();
+        let mut tasks = Vec::new();
+        for _ in 0..3 {
+            let task = test_task(&run.id, &goal.id, &plan.id, Role::Reflection);
+            store.enqueue_task(&task, None).await.unwrap();
+            tasks.push(task);
+        }
+        (run, tasks)
+    }
+
+    async fn enqueue_tool(
+        store: &Store,
+        template: &Task,
+        state: TaskState,
+        depends_on: Vec<TaskId>,
+    ) -> Task {
+        let mut tool = template.clone();
+        tool.id = TaskId::new();
+        tool.role = Role::Tool;
+        tool.reservation.model_calls = 0;
+        tool.state = state;
+        tool.depends_on = depends_on;
+        store.enqueue_task(&tool, None).await.unwrap();
+        tool
+    }
+
+    #[tokio::test]
+    async fn tool_backlog_cannot_capture_model_round_credits() {
+        let store = Store::open_in_memory().await.unwrap();
+        let (run, tasks) = seed(&store).await;
+        for _ in 0..8 {
+            enqueue_tool(&store, &tasks[0], TaskState::Pending, vec![]).await;
+        }
+        assert!(store.claim_task_in_round(&tasks[0].id, 2, 1).await.unwrap());
+        assert!(store.claim_task_in_round(&tasks[1].id, 2, 1).await.unwrap());
+        assert!(!store.claim_task_in_round(&tasks[2].id, 2, 1).await.unwrap());
+        assert_eq!(store.get_run(&run.id).await.unwrap().iterations, 1);
+        for task in store
+            .ready_tasks(&run.id, 100)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|task| task.role == Role::Tool)
+        {
+            assert!(store.claim_task_in_round(&task.id, 2, 1).await.unwrap());
+        }
+        assert_eq!(store.get_run(&run.id).await.unwrap().iterations, 1);
+    }
+
+    #[tokio::test]
+    async fn dependency_blocked_tools_do_not_hold_their_models_credit() {
+        let store = Store::open_in_memory().await.unwrap();
+        let (run, tasks) = seed(&store).await;
+        let tool = enqueue_tool(
+            &store,
+            &tasks[0],
+            TaskState::Blocked,
+            vec![tasks[0].id.clone()],
+        )
+        .await;
+
+        assert!(!store.claim_task_in_round(&tool.id, 1, 2).await.unwrap());
+        assert!(store.claim_task_in_round(&tasks[0].id, 1, 2).await.unwrap());
+        store
+            .complete_task(
+                &tasks[0].id,
+                TaskState::Completed,
+                vec![],
+                CostActual::default(),
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(store.claim_task_in_round(&tasks[1].id, 1, 2).await.unwrap());
+        assert!(store.claim_task_in_round(&tool.id, 1, 2).await.unwrap());
+        assert_eq!(store.get_run(&run.id).await.unwrap().iterations, 2);
+    }
+
+    #[tokio::test]
+    async fn duplicate_tool_claims_do_not_spend_model_rounds() {
+        let store = Store::open_in_memory().await.unwrap();
+        let (run, tasks) = seed(&store).await;
+        let first = enqueue_tool(&store, &tasks[0], TaskState::Pending, vec![]).await;
+        let second = enqueue_tool(&store, &tasks[0], TaskState::Pending, vec![]).await;
+
+        let (left, right) = tokio::join!(
+            store.claim_task_in_round(&first.id, 2, 1),
+            store.claim_task_in_round(&first.id, 2, 1),
+        );
+        assert_ne!(left.unwrap(), right.unwrap());
+        assert_eq!(store.get_task(&first.id).await.unwrap().attempts, 1);
+        assert_eq!(store.get_run(&run.id).await.unwrap().iterations, 0);
+        assert!(store.claim_task_in_round(&tasks[0].id, 2, 1).await.unwrap());
+        assert!(store.claim_task_in_round(&second.id, 2, 1).await.unwrap());
+        assert_eq!(store.get_run(&run.id).await.unwrap().iterations, 0);
+    }
+
+    #[tokio::test]
+    async fn separate_tool_lane_and_model_round_boundaries_survive_reopen() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("state.sqlite");
+        let store = Store::open(&path).await.unwrap();
+        let (run, tasks) = seed(&store).await;
+        let tool = enqueue_tool(&store, &tasks[0], TaskState::Pending, vec![]).await;
+        assert!(store.claim_task_in_round(&tasks[0].id, 2, 1).await.unwrap());
+        store.pool().close().await;
+        drop(store);
+
+        let store = Store::open(&path).await.unwrap();
+        assert!(store.claim_task_in_round(&tasks[1].id, 2, 1).await.unwrap());
+        assert!(store.claim_task_in_round(&tool.id, 2, 1).await.unwrap());
+        assert_eq!(store.get_run(&run.id).await.unwrap().iterations, 1);
+        store.pool().close().await;
+        drop(store);
+
+        let store = Store::open(&path).await.unwrap();
+        assert!(!store.claim_task_in_round(&tasks[2].id, 2, 1).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn research_round_caps_support_large_sqlite_integers() {
+        let store = Store::open_in_memory().await.unwrap();
+        let (_, tasks) = seed(&store).await;
+        enqueue_tool(&store, &tasks[0], TaskState::Pending, vec![]).await;
+        let round_size = usize::try_from(i64::MAX).unwrap();
+
+        assert!(
+            store
+                .claim_task_in_round(&tasks[0].id, round_size, u32::MAX)
+                .await
+                .unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn worker_loss_charges_logical_attempts_once_and_not_resends() {
+        let store = Store::open_in_memory().await.unwrap();
+        let (run, tasks) = seed(&store).await;
+        let task = &tasks[0];
+        assert!(store.claim_task(&task.id).await.unwrap());
+        assert!(
+            store
+                .lease_model_call(&run.id, &task.id, 1, 1, 10, false)
+                .await
+                .unwrap()
+        );
+        store
+            .record_resend(&run.id, &task.id, 1, 1, 1)
+            .await
+            .unwrap();
+        store
+            .record_resend(&run.id, &task.id, 1, 1, 2)
+            .await
+            .unwrap();
+        assert!(
+            store
+                .lease_model_call(&run.id, &task.id, 1, 2, 10, false)
+                .await
+                .unwrap()
+        );
+        store
+            .settle_worker_loss(&task.id, false, "worker panicked")
+            .await
+            .unwrap();
+        store
+            .settle_worker_loss(&task.id, false, "duplicate worker delivery")
+            .await
+            .unwrap();
+        let failed = store.get_task(&task.id).await.unwrap();
+        assert_eq!(failed.state, TaskState::Failed);
+        assert_eq!(failed.failure, Some(FailureKind::Worker));
+        assert_eq!(failed.actual_cost.model_calls, 2);
+        let usage = store.budget_usage(&run.id).await.unwrap();
+        assert_eq!(usage.model_calls, 2);
+        assert_eq!(usage.reserved_calls, 0);
+        assert!(usage.cost_partially_unknown);
+    }
+
+    #[tokio::test]
+    async fn storage_retry_accounts_for_durable_calls_missing_from_local_outcome() {
+        let store = Store::open_in_memory().await.unwrap();
+        let (run, tasks) = seed(&store).await;
+        let task = &tasks[0];
+        assert!(store.claim_task(&task.id).await.unwrap());
+        assert!(
+            store
+                .lease_model_call(&run.id, &task.id, 1, 1, 10, false)
+                .await
+                .unwrap()
+        );
+        assert!(
+            store
+                .requeue_task(&task.id, "storage fault", &CostActual::default())
+                .await
+                .unwrap()
+        );
+        let usage = store.budget_usage(&run.id).await.unwrap();
+        assert_eq!(usage.model_calls, 1);
+        assert_eq!(usage.reserved_calls, 0);
+        assert_eq!(
+            store.get_task(&task.id).await.unwrap().state,
+            TaskState::Pending
+        );
+    }
+
+    #[tokio::test]
+    async fn interrupted_worker_recovery_respects_the_persisted_attempt_cap() {
+        let store = Store::open_in_memory().await.unwrap();
+        let (run, tasks) = seed(&store).await;
+        let mut task = tasks[0].clone();
+        task.id = TaskId::new();
+        task.max_attempts = 1;
+        store.enqueue_task(&task, None).await.unwrap();
+        assert!(store.claim_task(&task.id).await.unwrap());
+        assert!(
+            store
+                .lease_model_call(&run.id, &task.id, 1, 1, 10, false)
+                .await
+                .unwrap()
+        );
+        assert!(
+            store
+                .reconcile_interrupted(&run.id)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let failed = store.get_task(&task.id).await.unwrap();
+        assert_eq!(failed.state, TaskState::Failed);
+        assert_eq!(failed.failure, Some(FailureKind::Worker));
+        assert_eq!(failed.actual_cost.model_calls, 1);
+        assert!(!store.claim_task(&task.id).await.unwrap());
+        assert_eq!(store.budget_usage(&run.id).await.unwrap().model_calls, 1);
+    }
+
+    #[tokio::test]
+    async fn legacy_claims_do_not_reserve_or_charge_round_credits() {
+        let store = Store::open_in_memory().await.unwrap();
+        let (run, tasks) = seed(&store).await;
+        let tool = enqueue_tool(
+            &store,
+            &tasks[0],
+            TaskState::Blocked,
+            vec![tasks[1].id.clone()],
+        )
+        .await;
+
+        assert!(store.claim_task(&tool.id).await.unwrap());
+        assert!(store.claim_task(&tasks[0].id).await.unwrap());
+        assert_eq!(store.get_run(&run.id).await.unwrap().iterations, 0);
+        assert_eq!(store.finish_partial_iteration(&run.id).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn successful_claims_and_retries_are_capped_by_rounds() {
+        let store = Store::open_in_memory().await.unwrap();
+        let (run, tasks) = seed(&store).await;
+        assert!(store.claim_task_in_round(&tasks[0].id, 2, 1).await.unwrap());
+        assert!(!store.claim_task_in_round(&tasks[0].id, 2, 1).await.unwrap());
+        assert_eq!(store.get_run(&run.id).await.unwrap().iterations, 0);
+        assert!(
+            store
+                .requeue_task(&tasks[0].id, "retry", &CostActual::default())
+                .await
+                .unwrap()
+        );
+        assert!(store.claim_task_in_round(&tasks[0].id, 2, 1).await.unwrap());
+        assert_eq!(store.get_task(&tasks[0].id).await.unwrap().attempts, 2);
+        assert_eq!(store.get_run(&run.id).await.unwrap().iterations, 1);
+        assert!(!store.claim_task_in_round(&tasks[1].id, 2, 1).await.unwrap());
+        assert_eq!(store.finish_partial_iteration(&run.id).await.unwrap(), None);
+        // The legacy API does not impose the scheduler's round budget.
+        assert!(store.claim_task(&tasks[1].id).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn partial_round_cursor_survives_store_reopen() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("state.sqlite");
+        let store = Store::open(&path).await.unwrap();
+        let (run, tasks) = seed(&store).await;
+        assert!(store.claim_task_in_round(&tasks[0].id, 2, 1).await.unwrap());
+        store.pool().close().await;
+        drop(store);
+
+        let store = Store::open(&path).await.unwrap();
+        assert_eq!(store.get_run(&run.id).await.unwrap().iterations, 0);
+        assert!(store.claim_task_in_round(&tasks[1].id, 2, 1).await.unwrap());
+        assert_eq!(store.get_run(&run.id).await.unwrap().iterations, 1);
+        assert!(!store.claim_task_in_round(&tasks[2].id, 2, 1).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn closing_partial_round_is_exactly_once() {
+        let store = Store::open_in_memory().await.unwrap();
+        let (run, tasks) = seed(&store).await;
+        assert_eq!(store.finish_partial_iteration(&run.id).await.unwrap(), None);
+        assert!(store.claim_task_in_round(&tasks[0].id, 3, 2).await.unwrap());
+        assert_eq!(
+            store.finish_partial_iteration(&run.id).await.unwrap(),
+            Some(1)
+        );
+        assert_eq!(store.finish_partial_iteration(&run.id).await.unwrap(), None);
+        assert!(store.claim_task_in_round(&tasks[1].id, 3, 2).await.unwrap());
+        assert_eq!(
+            store.finish_partial_iteration(&run.id).await.unwrap(),
+            Some(2)
+        );
+        assert!(!store.claim_task_in_round(&tasks[2].id, 3, 2).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn dependency_and_cancellation_rejections_do_not_charge_rounds() {
+        let store = Store::open_in_memory().await.unwrap();
+        let (run, tasks) = seed(&store).await;
+        let mut dependent = tasks[2].clone();
+        dependent.id = TaskId::new();
+        dependent.depends_on = vec![tasks[0].id.clone()];
+        dependent.state = TaskState::Blocked;
+        store.enqueue_task(&dependent, None).await.unwrap();
+        assert!(
+            !store
+                .claim_task_in_round(&dependent.id, 1, 3)
+                .await
+                .unwrap()
+        );
+        assert_eq!(store.get_run(&run.id).await.unwrap().iterations, 0);
+        assert!(store.claim_task_in_round(&tasks[0].id, 1, 3).await.unwrap());
+        store
+            .complete_task(
+                &tasks[0].id,
+                TaskState::Completed,
+                vec![],
+                CostActual::default(),
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(
+            store
+                .claim_task_in_round(&dependent.id, 1, 3)
+                .await
+                .unwrap()
+        );
+        // Leave a pending task intact to exercise the claim's run-state gate.
+        let mut guard = store.begin_write().await.unwrap();
+        sqlx::query("UPDATE runs SET state = 'cancelled' WHERE id = ?")
+            .bind(run.id.as_str())
+            .execute(guard.conn())
+            .await
+            .unwrap();
+        guard.commit().await.unwrap();
+        assert!(!store.claim_task_in_round(&tasks[1].id, 1, 3).await.unwrap());
+        assert_eq!(store.get_run(&run.id).await.unwrap().iterations, 2);
+        assert_eq!(
+            store.get_task(&tasks[1].id).await.unwrap().state,
+            TaskState::Pending
+        );
+    }
 }

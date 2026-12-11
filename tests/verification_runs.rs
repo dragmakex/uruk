@@ -42,6 +42,7 @@ async fn original_adjusted(
     })
     .await;
     let item = seed_item(&f, "computed claim").await;
+    seed_review(&f, &item).await;
     let mut request = ExecRequest::new("sh", vec!["-c".into(), script.into()]);
     request.seed = Some(42);
     adjust(&f, &mut request);

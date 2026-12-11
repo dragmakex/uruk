@@ -51,6 +51,7 @@ async fn seed_explained_idea(f: &Fixture, sources: Vec<SourceId>) -> ResearchIte
         ..parent
     };
     f.store.insert_item(&item).await.unwrap();
+    seed_review(f, &item).await;
     item
 }
 
@@ -127,6 +128,7 @@ async fn the_five_ideas_follow_elo_not_creation_order() {
         ("Fourth", 1200.0),
     ] {
         let item = seed_item(&f, title).await;
+        seed_review(&f, &item).await;
         f.store.ensure_rating(&item.id, &f.plan.id).await.unwrap();
         sqlx::query(
             "UPDATE ratings SET rating = ?, matches_played = 4 WHERE item_id = ? AND rubric_id = ?",
@@ -258,6 +260,7 @@ async fn generated_reading_reasons_and_locators_survive_persistence_into_the_rep
     let ctx = context(&f, CancellationToken::new());
     let generated = generation::from_literature(&ctx, None, None).await.unwrap();
     f.store.insert_item(&generated.item).await.unwrap();
+    seed_review(&f, &generated.item).await;
     let (text, _) = markdown(&f).await;
     assert!(
         text.contains("Section 3, reference-channel wiring"),
@@ -363,32 +366,6 @@ fn historical_hypothesis_fields_remain_readable_without_new_annotations() {
     assert!(fields.reading.is_empty());
     assert!(fields.limitations.is_empty());
     assert_eq!(fields.claim, "Recorded claim");
-}
-
-#[test]
-fn idea_and_synthesis_prompts_request_explanations_for_humans() {
-    let registry = uruk::prompts::PromptRegistry::new();
-    for id in [
-        "generation.literature",
-        "generation.debate",
-        "evolution.feasibility",
-        "evolution.analogy",
-        "meta.deliverable",
-    ] {
-        let template = registry.get(id).unwrap();
-        assert!(
-            template.text.contains("plain English"),
-            "{id} still addresses only domain experts"
-        );
-        assert!(
-            template.text.contains("step by step"),
-            "{id} does not request an actual explanation"
-        );
-        assert!(
-            template.text.contains("what to read"),
-            "{id} omits reading guidance"
-        );
-    }
 }
 
 #[tokio::test]

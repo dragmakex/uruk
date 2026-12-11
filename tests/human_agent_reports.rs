@@ -109,6 +109,8 @@ async fn current_assessment_links_are_explained_even_when_the_original_link_was_
     review.objections.push(Objection {
         description: "Only one condition was measured".into(),
         fatal: false,
+        fundamental: false,
+        rationale: Some("the stated premise is essential to this mechanism".into()),
         targets: Some("generalisability".into()),
         suggested_check: Some("Repeat at a second condition".into()),
     });

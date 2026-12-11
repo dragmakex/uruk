@@ -30,6 +30,7 @@ async fn fixture() -> (Router, common::Fixture) {
     }
     for n in 0..7 {
         let m = Match {
+            judgement_snapshot: None,
             id: MatchId::from_raw(format!("match_page_{n:02}")),
             schema_version: SCHEMA_VERSION,
             run_id: f.run_id.clone(),
@@ -49,8 +50,7 @@ async fn fixture() -> (Router, common::Fixture) {
             produced_by: None,
             created_at: time::macros::datetime!(2026-01-01 00:00 UTC),
         };
-        f.store
-            .commit_match(&m, &format!("page-{n}"), DEFAULT_K)
+        common::commit_match(&f.store, &m, &format!("page-{n}"), DEFAULT_K)
             .await
             .unwrap();
         let d = Decision {
@@ -287,8 +287,7 @@ async fn history_watermark_excludes_later_inserts_even_if_they_are_backdated() {
         .unwrap();
     m.id = MatchId::from_raw("match_inserted_later");
     m.created_at = time::macros::datetime!(2025-01-01 00:00 UTC);
-    f.store
-        .commit_match(&m, "later-backdated", DEFAULT_K)
+    common::commit_match(&f.store, &m, "later-backdated", DEFAULT_K)
         .await
         .unwrap();
     let (_, older) = read(

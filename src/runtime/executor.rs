@@ -107,6 +107,14 @@ fn debate_turns(ctx: &AgentContext) -> u32 {
 
 async fn run_generation(ctx: &AgentContext, task: &Task, batch: &mut RecordBatch) -> Result<()> {
     let (item, transcript, provisional) = match task.strategy.as_str() {
+        "assumptions" => {
+            let g = generation::from_assumptions(ctx, Some(task.id.clone())).await?;
+            (g.item, g.transcript, g.provisional)
+        }
+        "expansion" => {
+            let g = generation::expand_research(ctx, Some(task.id.clone())).await?;
+            (g.item, g.transcript, g.provisional)
+        }
         "debate" => {
             match generation::through_debate(ctx, debate_turns(ctx), 3, Some(task.id.clone()))
                 .await?
@@ -233,14 +241,14 @@ async fn run_ranking(ctx: &AgentContext, task: &Task, batch: &mut RecordBatch) -
         .get_item(&ItemId::from_raw(task.input_refs[1].clone()))
         .await?;
 
-    // A blocked candidate never enters the tournament (SPEC §12).
+    // Eligibility is checked here and again atomically when the match commits.
     for item in [&a, &b] {
-        if matches!(
+        if !matches!(
             ctx.store.get_disposition(&item.id).await?,
-            Disposition::Blocked
+            Disposition::Active
         ) {
             return Err(Error::permission(format!(
-                "candidate {} is blocked and cannot be compared",
+                "candidate {} is no longer active and cannot be compared",
                 item.id
             )));
         }
@@ -285,11 +293,8 @@ async fn run_evolution(ctx: &AgentContext, task: &Task, batch: &mut RecordBatch)
         return Err(Error::validation("evolution task has no parent item"));
     }
 
-    let evolved = if task.strategy == "analogy" {
-        evolution::through_analogy(ctx, &parents, Some(task.id.clone())).await?
-    } else {
-        evolution::improve_feasibility(ctx, &parents[0], Some(task.id.clone())).await?
-    };
+    let strategy = evolution::EvolutionStrategy::parse(&task.strategy)?;
+    let evolved = evolution::evolve(ctx, &parents, strategy, Some(task.id.clone())).await?;
 
     admit_candidate(ctx, evolved.child, batch);
     Ok(())
@@ -336,9 +341,13 @@ async fn run_proximity(ctx: &AgentContext, task: &Task, batch: &mut RecordBatch)
         relations.push(assessed);
     }
 
-    batch
-        .clusters
-        .extend(proximity::build_clusters(ctx, &rankable, &relations));
+    batch.proximity_batches.push(crate::store::ProximityBatch {
+        id: task.id.0.clone(),
+        run_id: ctx.run_id.clone(),
+        version: ctx.store.proximity_version(&task.id).await?,
+        edges: relations.iter().map(proximity::Proximity::edge).collect(),
+        clusters: proximity::build_clusters(ctx, &rankable, &relations),
+    });
     Ok(())
 }
 

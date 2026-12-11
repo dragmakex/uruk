@@ -37,6 +37,176 @@ pub async fn run_search(ctx: &AgentContext, task: &Task, batch: &mut RecordBatch
     }
 }
 
+/// Readiness and honest coverage of a hypothesis-specific search. Dependencies
+/// include reused acquisitions, which may belong to a different discovery task.
+#[derive(Debug, Clone)]
+pub struct TargetedSearchStatus {
+    pub scheduled: bool,
+    pub pending: bool,
+    pub complete: bool,
+    pub dependencies: Vec<TaskId>,
+    pub coverage: String,
+}
+
+/// Recompute the discovery/acquisition barrier from durable task and audit facts.
+/// A terminal failure releases the barrier, but never counts as complete coverage.
+pub fn targeted_search_status(
+    tasks: &[Task],
+    decisions: &[Decision],
+    item_id: &ItemId,
+    goal_id: &GoalId,
+    purpose: &str,
+) -> TargetedSearchStatus {
+    let discoveries = tasks
+        .iter()
+        .filter(|task| {
+            task.role == Role::Search
+                && task.strategy == "discover"
+                && &task.goal_id == goal_id
+                && task
+                    .input_refs
+                    .first()
+                    .is_some_and(|id| id == item_id.as_str())
+                && task
+                    .payload
+                    .as_ref()
+                    .and_then(|p| p.get("purpose"))
+                    .and_then(|p| p.as_str())
+                    == Some(purpose)
+        })
+        .collect::<Vec<_>>();
+    let mut status = TargetedSearchStatus {
+        scheduled: !discoveries.is_empty(),
+        pending: false,
+        complete: !discoveries.is_empty(),
+        dependencies: vec![],
+        coverage: String::new(),
+    };
+    for discovery in discoveries {
+        status.dependencies.push(discovery.id.clone());
+        let audit = decisions.iter().rev().find(|decision| {
+            decision.actor == Actor::Agent("search".into())
+                && decision
+                    .payload
+                    .get("discovery_task_id")
+                    .and_then(|id| id.as_str())
+                    == Some(discovery.id.as_str())
+        });
+        if let Some(audit) = audit {
+            if let Some(ids) = audit
+                .payload
+                .get("acquisition_task_ids")
+                .and_then(|v| v.as_array())
+            {
+                for id in ids.iter().filter_map(|v| v.as_str()) {
+                    let id = TaskId(id.to_string());
+                    if !status.dependencies.contains(&id) {
+                        status.dependencies.push(id);
+                    }
+                }
+            } else {
+                status.complete = false;
+            }
+            let planned = audit
+                .payload
+                .get("searches_planned")
+                .and_then(|v| v.as_u64());
+            let executed = audit
+                .payload
+                .get("searches_executed")
+                .and_then(|v| v.as_u64());
+            let errors = audit
+                .payload
+                .get("connector_errors")
+                .and_then(|v| v.as_array());
+            status.complete &= planned.is_some_and(|n| n > 0)
+                && planned == executed
+                && errors.is_some_and(|errors| errors.is_empty());
+            status.coverage.push_str(&format!(
+                "Discovery {}: {}\nQuery coverage: {}\nConnector errors: {}\n",
+                discovery.id,
+                audit.reason,
+                audit
+                    .payload
+                    .get("queries")
+                    .unwrap_or(&serde_json::Value::Null),
+                audit
+                    .payload
+                    .get("connector_errors")
+                    .unwrap_or(&serde_json::Value::Null),
+            ));
+        } else {
+            status.complete = false;
+            status.coverage.push_str(&format!(
+                "Discovery {}: {}; no completed query-coverage audit is available.\n",
+                discovery.id,
+                discovery.state.as_str(),
+            ));
+        }
+        // Also cover tasks left by an interrupted discovery before its manifest
+        // committed. They must settle before a reviewer reads the source set.
+        for task in tasks.iter().filter(|task| {
+            task.role == Role::Search
+                && task.strategy == "acquire"
+                && task.depends_on.contains(&discovery.id)
+        }) {
+            if !status.dependencies.contains(&task.id) {
+                status.dependencies.push(task.id.clone());
+            }
+        }
+    }
+    for id in &status.dependencies {
+        match tasks.iter().find(|task| &task.id == id) {
+            Some(task) => {
+                status.pending |= matches!(
+                    task.state,
+                    TaskState::Pending | TaskState::Blocked | TaskState::Running
+                );
+                status.complete &= task.state == TaskState::Completed;
+                if task.strategy == "acquire" || task.state != TaskState::Completed {
+                    status.coverage.push_str(&format!(
+                        "Prerequisite {} ({}): {}{}\n",
+                        task.id,
+                        task.strategy,
+                        task.state.as_str(),
+                        task.error
+                            .as_ref()
+                            .map(|e| format!("; {e}"))
+                            .unwrap_or_default(),
+                    ));
+                }
+            }
+            None => {
+                status.pending = true;
+                status.complete = false;
+                status
+                    .coverage
+                    .push_str(&format!("Acquisition prerequisite {id} is missing.\n"));
+            }
+        }
+    }
+    status.coverage.push_str(if status.complete {
+        "All planned queries and acquisition prerequisites completed. This is bounded query coverage, not proof of novelty; source access limitations still apply."
+    } else {
+        "Hypothesis-specific search coverage is incomplete or unavailable. Assess novelty only against actually supplied/acquired readable material; do not claim a complete literature search."
+    });
+    status
+}
+
+/// The item context is deliberately bounded and never contains source contents.
+fn item_search_context(item: &ResearchItem, goal: &str, purpose: &str) -> String {
+    let bounded = |value: &str, limit: usize| value.chars().take(limit).collect::<String>();
+    let hypothesis = item.hypothesis.as_ref();
+    format!(
+        "Hypothesis title: {}\nClaim: {}\nMechanism: {}\nResearch goal: {}\nSearch purpose: {}. Find specific prior work, alternatives and counter-evidence for this hypothesis.",
+        bounded(&item.title, 240),
+        bounded(hypothesis.map_or("", |h| h.claim.as_str()), 800),
+        bounded(hypothesis.map_or("", |h| h.mechanism.as_str()), 800),
+        bounded(goal, 800),
+        purpose,
+    )
+}
+
 /// The typed output of `search.plan_queries`.
 #[derive(Debug, Deserialize)]
 struct QueryPlan {
@@ -111,10 +281,34 @@ fn sanitize_planned_query(q: PlannedQuery) -> Option<SearchQuery> {
 /// Plan queries with one seeded model call; fall back to two bounded
 /// deterministic keyword formulations so search works offline and with
 /// the stand-in provider (§11).
-async fn plan_queries(ctx: &AgentContext) -> Result<Vec<SearchQuery>> {
+async fn plan_queries(ctx: &AgentContext, task: &Task) -> Result<Vec<SearchQuery>> {
+    let purpose = task
+        .payload
+        .as_ref()
+        .and_then(|p| p.get("purpose"))
+        .and_then(|p| p.as_str());
+    let query_context = match purpose {
+        Some(purpose @ ("full_review" | "grounding")) => {
+            let item_id = task.input_refs.first().ok_or_else(|| {
+                Error::validation("hypothesis-specific discovery requires an item reference")
+            })?;
+            let item = ctx.store.get_item(&ItemId(item_id.clone())).await?;
+            if item.run_id != ctx.run_id {
+                return Err(Error::validation("search item belongs to another run"));
+            }
+            item_search_context(&item, &ctx.goal.question, purpose)
+        }
+        Some(other) => {
+            return Err(Error::validation(format!(
+                "unknown discovery purpose {other:?}"
+            )));
+        }
+        None => ctx.goal.question.clone(),
+    };
     let template = ids::SEARCH_PLAN_QUERIES;
     let bindings = ctx
         .base_bindings_for(template)
+        .set("goal", &query_context)
         .set(
             "scope",
             ctx.goal
@@ -139,7 +333,7 @@ async fn plan_queries(ctx: &AgentContext) -> Result<Vec<SearchQuery>> {
 
     let planned = match ctx.call(template, bindings).await {
         Ok(completion) => match outputs::parse::<QueryPlan>(&completion.text) {
-            Ok(plan) => normalize_query_plan(plan, &ctx.goal.question),
+            Ok(plan) => normalize_query_plan(plan, &query_context),
             Err(e) => {
                 tracing::warn!(error = %e, "query plan did not parse; using the fallback query");
                 vec![]
@@ -153,7 +347,7 @@ async fn plan_queries(ctx: &AgentContext) -> Result<Vec<SearchQuery>> {
     };
 
     if planned.is_empty() {
-        return Ok(fallback_queries(&ctx.goal.question));
+        return Ok(fallback_queries(&query_context));
     }
     Ok(planned)
 }
@@ -263,7 +457,7 @@ async fn discover(ctx: &AgentContext, task: &Task, batch: &mut RecordBatch) -> R
         ));
     }
 
-    let queries = plan_queries(ctx).await?;
+    let queries = plan_queries(ctx, task).await?;
     let cx = ConnectorCx::new(search::contact_email())?;
     let charge = || {
         if ctx.cancel.is_cancelled() {
@@ -308,7 +502,7 @@ async fn discover(ctx: &AgentContext, task: &Task, batch: &mut RecordBatch) -> R
             .await?;
     }
 
-    let enqueued = enqueue_acquisitions(ctx, task, &fused).await?;
+    let (acquisitions, enqueued) = enqueue_acquisitions(ctx, task, &fused).await?;
 
     batch.decisions.push(Decision {
         id: DecisionId::new(),
@@ -326,6 +520,10 @@ async fn discover(ctx: &AgentContext, task: &Task, batch: &mut RecordBatch) -> R
         ),
         referenced: search_ids.iter().map(|s| s.0.clone()).collect(),
         payload: serde_json::json!({
+            "discovery_task_id": task.id,
+            "item_id": task.payload.as_ref().and_then(|p| p.get("purpose")).and_then(|_| task.input_refs.first()),
+            "purpose": task.payload.as_ref().and_then(|p| p.get("purpose")),
+            "acquisition_task_ids": acquisitions,
             "queries": queries.iter().map(|q| &q.text).collect::<Vec<_>>(),
             "connectors": connectors.iter().map(|c| c.name()).collect::<Vec<_>>(),
             // Executed < planned means the budget or a cancellation stopped
@@ -395,8 +593,9 @@ async fn enqueue_acquisitions(
     ctx: &AgentContext,
     task: &Task,
     fused: &[FusedWork],
-) -> Result<usize> {
+) -> Result<(Vec<TaskId>, usize)> {
     let cap = ctx.goal.budget.max_acquisitions as usize;
+    let mut prerequisites = Vec::new();
     let mut enqueued = 0;
     for (index, work) in fused.iter().take(cap).enumerate() {
         let key = work.record.work_key.as_str();
@@ -449,6 +648,7 @@ async fn enqueue_acquisitions(
             finished_at: None,
         };
         let task_id = ctx.store.enqueue_task(&acquire, Some(&dedupe)).await?;
+        prerequisites.push(task_id.clone());
         if task_id != acquire.id {
             continue; // Replay: this work's acquisition already exists.
         }
@@ -486,7 +686,7 @@ async fn enqueue_acquisitions(
             "acquisition cap truncated the fused list; remaining works stay metadata-only"
         );
     }
-    Ok(enqueued)
+    Ok((prerequisites, enqueued))
 }
 
 /// Same identity-derived seed scheme as the scheduler, so a replayed
@@ -501,6 +701,9 @@ fn derive_seed(identity: &str) -> u64 {
 }
 
 async fn acquire(ctx: &AgentContext, task: &Task, batch: &mut RecordBatch) -> Result<()> {
+    if ctx.cancel.is_cancelled() {
+        return Err(Error::Cancelled);
+    }
     let work_key = task
         .input_refs
         .first()
@@ -520,16 +723,15 @@ async fn acquire(ctx: &AgentContext, task: &Task, batch: &mut RecordBatch) -> Re
     // work can still be linked to it when no abstract exists either.
     let mut unreadable: Option<Source> = None;
     if let Some(location) = &location {
-        let ingest = ingest_input(
-            &ctx.store,
-            &ctx.run_id,
-            &InputRef {
-                locator: location.url.clone(),
-                note: Some(format!("acquired via {} for {work_key}", location.resolver)),
-            },
-            &ctx.permissions,
-        )
-        .await;
+        let input = InputRef {
+            locator: location.url.clone(),
+            note: Some(format!("acquired via {} for {work_key}", location.resolver)),
+        };
+        let ingest = tokio::select! {
+            biased;
+            _ = ctx.cancel.cancelled() => return Err(Error::Cancelled),
+            result = ingest_input(&ctx.store, &ctx.run_id, &input, &ctx.permissions) => result,
+        };
         match ingest {
             // Full text means readable text: a fetch whose extraction yielded
             // nothing must not block the abstract fallback (§9.3).

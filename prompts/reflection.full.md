@@ -34,10 +34,20 @@ results rather than selecting only supportive material. Distinguish what a
 source reports from what you infer from it. Where the sources cannot settle a
 point, record it as unresolved rather than filling the gap.
 
+Give a specific novelty verdict in `novelty_assessment`, comparing the claim
+and mechanism against actually readable prior work. State whether the
+available material duplicates, differentiates, or cannot settle the proposal.
+Limit that verdict to the query coverage and source access reported above.
+A failed, unavailable, or incomplete search is not a completed novelty check.
+Never claim an exhaustive search or imply that unavailable full text was read.
+Repairable errors and unresolved checks are not fatal. Fatal objections must
+identify a fundamental premise and explain why the central claim cannot survive.
+
 Respond with a single JSON object and no other text:
 
 {
   "assessment_text": "<the review>",
+  "novelty_assessment": "<specific novelty verdict, cited prior-work comparison and coverage limits>",
   "evidence": [
     {"source_id": "<source id, or empty when citing an evidence record>",
      "evidence_id": "<existing evidence id, or null>",
@@ -52,7 +62,8 @@ Respond with a single JSON object and no other text:
      "purpose": "<what the run would settle>", "target_claim": "<claim it bears on>"}
   ],
   "objections": [
-    {"description": "...", "fatal": <bool>, "targets": "...",
+    {"description": "...", "fatal": <bool>, "fundamental": <bool>, "targets": "...",
+     "rationale": "<why the central claim cannot survive this failure, or null>",
      "suggested_check": "..."}
   ],
   "unknowns": ["..."],

@@ -77,6 +77,12 @@ const TEMPLATES: &[TemplateDef] = templates![
     ids::META_REVIEW => ("meta.review.md",
         Some(SourceFigure { figure: "Fig. A.8", page: 46 })),
     // Urukai-authored: the preprint publishes no example for these.
+    ids::GENERATION_ASSUMPTIONS => ("generation.assumptions.md", None),
+    ids::GENERATION_EXPANSION => ("generation.expansion.md", None),
+    ids::EVOLUTION_GROUNDING => ("evolution.grounding.md", None),
+    ids::EVOLUTION_COMBINATION => ("evolution.combination.md", None),
+    ids::EVOLUTION_SIMPLIFICATION => ("evolution.simplification.md", None),
+    ids::EVOLUTION_DIVERGENT => ("evolution.divergent.md", None),
     ids::REFLECTION_INITIAL => ("reflection.initial.md", None),
     ids::REFLECTION_FULL => ("reflection.full.md", None),
     ids::REFLECTION_DEEP => ("reflection.deep.md", None),

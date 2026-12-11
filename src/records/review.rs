@@ -74,16 +74,48 @@ pub struct ObservationNote {
     pub alternative_explanations: Vec<String>,
 }
 
+/// Explicit screening or verification outcome. Historical reviews may omit it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewVerdict {
+    Pass,
+    Reject,
+    Uncertain,
+}
+
 /// A defect found by deep verification, classified by severity (SPEC §5).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Objection {
     pub description: String,
     /// A fatal premise invalidates the item; a repairable detail does not.
     pub fatal: bool,
+    /// Whether this objection identifies a failure of a central premise,
+    /// rather than a repairable implementation detail.
+    #[serde(default)]
+    pub fundamental: bool,
+    /// Why repairing the failure would require abandoning the central claim.
+    #[serde(default)]
+    pub rationale: Option<String>,
     /// Which assumption or sub-assumption it targets.
     pub targets: Option<String>,
     /// A bounded action that would resolve it.
     pub suggested_check: Option<String>,
+}
+
+impl Objection {
+    pub fn is_fundamental_failure(&self) -> bool {
+        self.fatal
+            && self.fundamental
+            && !self.description.trim().is_empty()
+            && self
+                .targets
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty())
+            && self
+                .rationale
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty())
+    }
 }
 
 /// A review of one item version (SPEC §4.2 `Review`).
@@ -97,9 +129,11 @@ pub struct Review {
     /// Hash of the reviewed content, so a stale review is detectable.
     pub item_hash: ContentHash,
     pub strategy: ReviewStrategy,
+    /// Missing historical verdicts are unknown, never an implicit pass.
+    #[serde(default)]
+    pub verdict: Option<ReviewVerdict>,
     /// Narrative assessment.
     pub assessment_text: String,
-    /// Proposed epistemic assessment. Validated before it is recorded.
     /// Evidence the reviewer considered, with per-claim relations.
     pub evidence: Vec<EvidenceLink>,
     pub objections: Vec<Objection>,
@@ -126,6 +160,24 @@ pub struct Review {
 }
 
 impl Review {
+    /// Only an explicit, internally consistent initial pass admits later work.
+    pub fn passes_initial(&self) -> bool {
+        self.strategy == ReviewStrategy::Initial
+            && self.verdict == Some(ReviewVerdict::Pass)
+            && !self.objections.iter().any(|o| o.fatal)
+    }
+
+    /// Screening rejection or a justified fatal fundamental verification failure.
+    pub fn invalidates(&self) -> bool {
+        self.verdict == Some(ReviewVerdict::Reject)
+            && (self.strategy == ReviewStrategy::Initial
+                || (self.strategy == ReviewStrategy::DeepVerification
+                    && self
+                        .objections
+                        .iter()
+                        .any(Objection::is_fundamental_failure)))
+    }
+
     /// The score-free view supplied to a pairwise or debate judge (SPEC §7).
     ///
     /// Retains evidence and substantive criticism; drops the numeric score.

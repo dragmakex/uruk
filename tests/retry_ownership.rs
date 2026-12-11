@@ -78,20 +78,39 @@ async fn a_permanent_provider_refusal_is_final_for_the_task() {
     let tasks = f.store.list_tasks(&f.run_id).await.unwrap();
     assert!(!tasks.is_empty(), "the run attempted work: {summary:?}");
     for task in &tasks {
-        assert_eq!(
-            task.attempts, 1,
-            "the scheduler must not retry a permanent provider refusal: {task:?}"
-        );
-        assert_eq!(task.state, TaskState::Failed, "{task:?}");
-        let error = task.error.as_deref().unwrap_or("");
-        assert!(
-            error.contains("mock provider refused"),
-            "the provider's own message is reported: {error:?}"
-        );
-        assert!(
-            !error.contains("attempts exhausted"),
-            "no second, nested attempt count: {error:?}"
-        );
+        match task.state {
+            TaskState::Failed => {
+                assert_eq!(task.failure, Some(FailureKind::Provider), "{task:?}");
+                assert_eq!(
+                    task.attempts, 1,
+                    "the scheduler must not retry a permanent provider refusal: {task:?}"
+                );
+                let error = task.error.as_deref().unwrap_or("");
+                assert!(
+                    error.contains("mock provider refused"),
+                    "the provider's own message is reported: {error:?}"
+                );
+                assert!(
+                    !error.contains("attempts exhausted"),
+                    "no second, nested attempt count: {error:?}"
+                );
+            }
+            TaskState::Cancelled => {
+                assert_eq!(
+                    task.attempts, 0,
+                    "cancelled work was never dispatched: {task:?}"
+                );
+                assert!(
+                    task.error
+                        .as_deref()
+                        .is_some_and(|reason| !reason.trim().is_empty()),
+                    "undispatched cancellation records its reason: {task:?}"
+                );
+            }
+            _ => panic!(
+                "refused work must fail or be cancelled before dispatch, never remain queued: {task:?}"
+            ),
+        }
     }
     assert_eq!(
         f.provider.call_count(),
@@ -181,7 +200,7 @@ async fn permanent_provider_refusals_are_not_re_proposed() {
     .unwrap();
 
     let tasks = f.store.list_tasks(&f.run_id).await.unwrap();
-    let mut by_work: std::collections::BTreeMap<(String, String, Vec<String>), u32> =
+    let mut by_work: std::collections::BTreeMap<(String, String, Vec<String>, Option<u64>), u32> =
         Default::default();
     for task in &tasks {
         *by_work
@@ -189,6 +208,10 @@ async fn permanent_provider_refusals_are_not_re_proposed() {
                 task.role.as_str().to_string(),
                 task.strategy.clone(),
                 task.input_refs.clone(),
+                task.payload
+                    .as_ref()
+                    .and_then(|payload| payload.get("trial"))
+                    .and_then(|trial| trial.as_u64()),
             ))
             .or_default() += 1;
     }

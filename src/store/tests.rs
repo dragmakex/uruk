@@ -131,6 +131,7 @@ pub(crate) async fn stored_review(store: &Store, run_id: &RunId, item: &Research
         item_id: item.id.clone(),
         item_hash: item.content_hash.clone(),
         strategy: ReviewStrategy::Full,
+        verdict: Some(ReviewVerdict::Pass),
         assessment_text: "reviewed".into(),
         evidence: vec![],
         objections: vec![],
@@ -380,7 +381,7 @@ async fn new_contradicting_evidence_marks_rating_stale() {
     store.ensure_rating(&a.id, &plan.id).await.unwrap();
     store.ensure_rating(&b.id, &plan.id).await.unwrap();
 
-    let m = test_match(&run.id, &a.id, &b.id, &plan.id, MatchOutcome::WinA);
+    let m = test_match(&store, &run.id, &a.id, &b.id, &plan.id, MatchOutcome::WinA).await;
     assert!(store.commit_match(&m, "m1", DEFAULT_K).await.unwrap());
     assert!(
         !store
@@ -456,13 +457,18 @@ async fn leaderboard_breaks_rating_ties_by_item_id() {
     assert_eq!(ids, ["item_a", "item_b", "item_c"]);
 }
 
-pub(crate) fn test_match(
+pub(crate) async fn test_match(
+    store: &Store,
     run_id: &RunId,
     a: &ItemId,
     b: &ItemId,
     rubric: &PlanId,
     outcome: MatchOutcome,
 ) -> Match {
+    let snapshot = store
+        .judgement_snapshot(run_id, rubric, a, b)
+        .await
+        .unwrap();
     Match {
         id: MatchId::new(),
         schema_version: SCHEMA_VERSION,
@@ -470,7 +476,8 @@ pub(crate) fn test_match(
         item_a: a.clone(),
         item_b: b.clone(),
         rubric_id: rubric.clone(),
-        evidence_snapshot: ContentHash::of_str("snapshot"),
+        evidence_snapshot: snapshot.input_hash().unwrap(),
+        judgement_snapshot: Some(snapshot),
         order_randomized: true,
         method: MatchMethod::Pairwise,
         judge_model: "mock".into(),
@@ -495,7 +502,7 @@ async fn duplicate_match_delivery_updates_elo_once() {
     store.insert_item(&a).await.unwrap();
     store.insert_item(&b).await.unwrap();
 
-    let m = test_match(&run.id, &a.id, &b.id, &plan.id, MatchOutcome::WinA);
+    let m = test_match(&store, &run.id, &a.id, &b.id, &plan.id, MatchOutcome::WinA).await;
     assert!(store.commit_match(&m, "same-key", DEFAULT_K).await.unwrap());
     let after_first = store.get_rating(&a.id, &plan.id).await.unwrap().unwrap();
     assert!(
@@ -524,12 +531,14 @@ async fn insufficient_basis_never_updates_ratings() {
     store.ensure_rating(&b.id, &plan.id).await.unwrap();
 
     let m = test_match(
+        &store,
         &run.id,
         &a.id,
         &b.id,
         &plan.id,
         MatchOutcome::InsufficientBasis,
-    );
+    )
+    .await;
     store.commit_match(&m, "k", DEFAULT_K).await.unwrap();
 
     let ra = store.get_rating(&a.id, &plan.id).await.unwrap().unwrap();
@@ -547,7 +556,15 @@ async fn rubric_revision_starts_a_new_cohort() {
     store.insert_item(&a).await.unwrap();
     store.insert_item(&b).await.unwrap();
 
-    let m = test_match(&run.id, &a.id, &b.id, &plan_v0.id, MatchOutcome::WinA);
+    let m = test_match(
+        &store,
+        &run.id,
+        &a.id,
+        &b.id,
+        &plan_v0.id,
+        MatchOutcome::WinA,
+    )
+    .await;
     store.commit_match(&m, "m", DEFAULT_K).await.unwrap();
     assert!(
         store
@@ -583,6 +600,7 @@ async fn review_against_stale_content_is_refused() {
         item_id: item.id.clone(),
         item_hash: ContentHash::of_str("some other content"),
         strategy: ReviewStrategy::Initial,
+        verdict: Some(ReviewVerdict::Pass),
         assessment_text: "looks fine".into(),
         evidence: vec![],
         objections: vec![],

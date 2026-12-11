@@ -47,11 +47,13 @@ entities and several connected explanatory paragraphs rather than a terse
 technical abstract. In the validation plan, describe what trying the idea would
 involve: necessary inputs or equipment, setup, practical steps, and comparison
 with the current approach. Do not present that proposed procedure as executed.
-Give a reading guide: what to read, where to look (an actual source locator),
-and why that source helps someone understand this particular idea. Put those
-notes in grounding[].supports and grounding[].locator, using only source IDs
-from the supplied material. Do not invent titles, URLs, results, or unsupported
-implementation details; say when the material does not provide them.
+This debate intentionally receives no literature or source passages. Keep grounding
+empty and provisional true; do not invent source IDs, titles, URLs, or reading guides.
+Parent discussion and review summaries are reasoning context, not supplied sources.
+Predictions and falsifiers must each be substantive and nonempty; validation_plan
+must describe an honest domain-appropriate discriminating check. Use observations,
+experiments, proofs, or counterexamples as appropriate, or explain why an empirical
+test is inappropriate in these existing fields. Never fabricate tests or results.
 
 Respond with a single JSON object and no other text.
 
@@ -74,7 +76,8 @@ To conclude (only when the discussion has genuinely converged):
     "predictions": ["..."],
     "falsifiers": ["..."],
     "validation_plan": "<how to test it>",
-    "grounding": [{"source_id": "<provided id>", "locator": "<where to read>", "supports": "<why to read this for the idea>"}]
+    "grounding": [],
+    "provisional": true
   }
 }
 

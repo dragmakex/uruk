@@ -153,7 +153,7 @@ enum ResearchLine {
         evidence: Evidence,
         links: Vec<EvidenceLink>,
     },
-    Match(Match),
+    Match(Box<Match>),
     Decision(Decision),
     Experiment(Box<Experiment>),
     Cluster(Cluster),
@@ -225,7 +225,7 @@ pub async fn export_run(store: &Store, run_id: &RunId) -> Result<Export> {
         });
     }
     for m in &matches {
-        lines.push(ResearchLine::Match(m.clone()));
+        lines.push(ResearchLine::Match(Box::new(m.clone())));
     }
     for d in &decisions {
         lines.push(ResearchLine::Decision(d.clone()));
@@ -754,6 +754,26 @@ async fn build_report(
             s.push_str("**Planned but not run** (no task of that role completed):\n");
             for m in not_run {
                 s.push_str(&format!("- {m}\n"));
+            }
+            s.push('\n');
+        }
+    }
+    {
+        let mut incomplete_checks = tasks
+            .iter()
+            .filter(|task| task.role == Role::Tool && task.state != TaskState::Completed)
+            .peekable();
+        if incomplete_checks.peek().is_some() {
+            s.push_str("### Incomplete computational checks\n\n");
+            s.push_str("These checks are not successful validation; their missing results cannot support a claim.\n\n");
+            for task in incomplete_checks {
+                s.push_str(&format!(
+                    "- {} ({}): **{}** — {}\n",
+                    task.id,
+                    task.strategy,
+                    task.state.as_str(),
+                    task.error.as_deref().unwrap_or("no result recorded"),
+                ));
             }
             s.push('\n');
         }

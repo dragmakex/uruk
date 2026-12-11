@@ -274,6 +274,9 @@ pub enum FailureKind {
     /// The run's budget could not cover another model call for this work.
     /// Terminal for the work: the budget does not come back.
     Budget,
+    /// A worker panicked or disappeared. Its durable call ledger is settled;
+    /// repeating the same work cannot repair the worker implementation.
+    Worker,
 }
 
 /// What a decision recorded (SPEC §4.2 `Decision`).

@@ -22,6 +22,9 @@ if it did.
 This is a reasoned walkthrough, not an executed simulation. Nothing here was
 run and nothing here measured anything. Report it as reasoning; if a step can
 only be settled by actually running something, say so and name the check.
+Repairable details and unperformed checks are not fatal. Mark an objection
+fatal only for a failed fundamental assumption, naming its target and giving
+a rationale for why the central claim cannot survive.
 
 Respond with a single JSON object and no other text:
 
@@ -33,7 +36,8 @@ Respond with a single JSON object and no other text:
   ],
   "assessment_text": "<overall walkthrough judgement>",
   "objections": [
-    {"description": "...", "fatal": <bool>, "targets": "...",
+    {"description": "...", "fatal": <bool>, "fundamental": <bool>, "targets": "...",
+     "rationale": "<why the central claim cannot survive this failure, or null>",
      "suggested_check": "..."}
   ],
   "unknowns": ["..."],

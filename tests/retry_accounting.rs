@@ -25,8 +25,7 @@ use uruk::{Error, Result};
 /// asking, or accept and never answer.
 enum Step {
     Reply(u16, String),
-    /// A served reply shaped for the prompt: a synthesis for the
-    /// deliverable, a plain review for everything else.
+    /// A served reply shaped for whichever campaign role is asking.
     ByPrompt,
     Hang,
 }
@@ -96,11 +95,48 @@ async fn serve(steps: Vec<Step>) -> (String, tokio::task::JoinHandle<()>, Arc<At
                 Step::ByPrompt if request_body.contains(anchor::META_DELIVERABLE) => {
                     Step::Reply(200, completion(&synthesis_json()))
                 }
-                Step::ByPrompt if request_body.contains(anchor::GENERATION_LITERATURE) => {
+                Step::ByPrompt
+                    if request_body.contains(anchor::GENERATION_LITERATURE)
+                        || request_body.contains("testable conditional subassumptions")
+                        || request_body.contains("expanding the existing research frontier") =>
+                {
                     Step::Reply(
                         200,
                         completion(&hypothesis_json("Drift", "drift explains it")),
                     )
+                }
+                Step::ByPrompt if request_body.contains(anchor::GENERATION_DEBATE) => Step::Reply(
+                    200,
+                    completion(&debate_final_json("Drift", "drift explains it")),
+                ),
+                Step::ByPrompt
+                    if request_body.contains(anchor::EVOLUTION_FEASIBILITY)
+                        || request_body.contains("evidence-grounded reconstruction")
+                        || request_body.contains("mechanistic combination")
+                        || request_body.contains("minimal sufficient mechanism") =>
+                {
+                    Step::Reply(200, completion(&evolution_json()))
+                }
+                Step::ByPrompt
+                    if request_body.contains(anchor::EVOLUTION_ANALOGY)
+                        || request_body.contains("divergent alternative mechanism") =>
+                {
+                    Step::Reply(200, completion(&analogy_json()))
+                }
+                Step::ByPrompt if request_body.contains(anchor::PROXIMITY) => {
+                    Step::Reply(200, completion(&proximity_json()))
+                }
+                Step::ByPrompt if request_body.contains(anchor::RANKING_PAIRWISE) => {
+                    Step::Reply(200, completion(&ranking_json("win_1")))
+                }
+                Step::ByPrompt if request_body.contains(anchor::RANKING_DEBATE) => {
+                    Step::Reply(200, completion(&ranking_debate_final_json("win_1")))
+                }
+                Step::ByPrompt if request_body.contains(anchor::META_REVIEW) => {
+                    Step::Reply(200, completion(&meta_review_json()))
+                }
+                Step::ByPrompt if request_body.contains(anchor::META_OVERVIEW) => {
+                    Step::Reply(200, completion(&overview_json()))
                 }
                 Step::ByPrompt => {
                     Step::Reply(200, completion(&review_json("plausible", "fine", false)))

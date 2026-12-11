@@ -88,8 +88,13 @@ async fn campaign_runs_the_discovery_loop() {
     for m in &matches {
         for id in [&m.item_a, &m.item_b] {
             assert!(
-                !f.store.list_reviews_for_item(id).await.unwrap().is_empty(),
-                "an unreviewed candidate was ranked: {id}"
+                f.store
+                    .list_reviews_for_item(id)
+                    .await
+                    .unwrap()
+                    .iter()
+                    .any(Review::passes_initial),
+                "a candidate without an explicit initial pass was ranked: {id}"
             );
         }
     }
@@ -104,7 +109,10 @@ async fn campaign_runs_the_discovery_loop() {
     );
 
     // A child was created without mutating its parent.
-    let children: Vec<_> = items.iter().filter(|i| i.is_child()).collect();
+    let children: Vec<_> = items
+        .iter()
+        .filter(|item| matches!(&item.author, Author::Agent { role, .. } if role == "evolution"))
+        .collect();
     assert!(!children.is_empty(), "evolution must create a child");
     for child in &children {
         for parent_id in &child.parent_ids {
@@ -115,10 +123,6 @@ async fn campaign_runs_the_discovery_loop() {
             child.derivation.is_some(),
             "a child must state what changed"
         );
-        let rating = f.store.get_rating(&child.id, &f.plan.id).await.unwrap();
-        if let Some(r) = rating {
-            assert!(r.matches_played == 0 || r.rating != INITIAL_ELO || r.matches_played > 0);
-        }
     }
 
     // Proximity clustered the population.

@@ -6,8 +6,9 @@ use crate::agents::{AgentContext, supervisor};
 use crate::prompts::PromptRegistry;
 use crate::provider::{Provider, UpstreamGate};
 use crate::records::*;
-use crate::store::{RecordBatch, Store};
+use crate::store::Store;
 use crate::{Error, Result};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 use time::OffsetDateTime;
@@ -22,7 +23,8 @@ pub const FINAL_OUTPUT_CALLS: u32 = 1;
 pub struct SchedulerConfig {
     pub limits: ConcurrencyLimits,
     pub weights: supervisor::Weights,
-    /// Tasks admitted per iteration.
+    /// Model dispatch credits per logical research round, independent of the
+    /// in-flight worker width in `limits`. Tools do not spend these credits.
     pub batch_size: usize,
     /// Attempts per task before it fails permanently. Only a store fault
     /// mid-task spends an attempt: a transient provider failure is waited
@@ -72,6 +74,29 @@ pub struct Scheduler {
 /// How often the watchers re-read the store.
 const WATCH_INTERVAL: Duration = Duration::from_millis(250);
 
+struct RunningTasks {
+    joins: JoinSet<(TaskId, Result<super::TaskOutcome>)>,
+    identities: HashMap<tokio::task::Id, (TaskId, Role)>,
+    prefer_tool: bool,
+}
+
+impl RunningTasks {
+    fn new() -> Self {
+        Self {
+            joins: JoinSet::new(),
+            identities: HashMap::new(),
+            prefer_tool: false,
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.joins.len()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.joins.is_empty()
+    }
+}
 /// Watches the run while it executes: a durable stop request (the web
 /// API's stop route) reaches in-flight work through the cancellation token
 /// (SPEC §9.2), and the provider's availability gate is mirrored into the
@@ -165,6 +190,11 @@ impl Scheduler {
     /// Reconciles interrupted work first, so a resumed run does not duplicate
     /// records or blindly retry an uncertain external effect (SPEC §9.2).
     pub async fn run(&self, run_id: &RunId) -> Result<RunSummary> {
+        if self.config.batch_size == 0 || self.config.batch_size > u32::MAX as usize {
+            return Err(Error::validation(
+                "scheduler batch_size must fit a nonzero u32",
+            ));
+        }
         // Recovery: reconcile anything left running by a previous process.
         let uncertain = self.store.reconcile_interrupted(run_id).await?;
         if !uncertain.is_empty() {
@@ -208,55 +238,15 @@ impl Scheduler {
             gate.clone(),
         );
         let work = self.cancel.child_token();
-        let stop_condition: StopCondition;
+        let stop_condition = self.research(&goal, &plan, &work).await?;
 
-        loop {
-            if self.cancel.is_cancelled() {
-                stop_condition = StopCondition::Cancelled;
-                break;
-            }
-
-            let run = self.store.get_run(run_id).await?;
-            if run.state == RunState::Cancelled {
-                // A durable control request from another process (SPEC §9.2).
-                self.cancel.cancel();
-                stop_condition = StopCondition::Cancelled;
-                break;
-            }
-
-            let usage = self.store.budget_usage(run_id).await?;
-
-            if let Some(condition) =
-                supervisor::should_stop(&self.store, run_id, &goal, &usage, run.iterations).await?
-            {
-                stop_condition = condition;
-                break;
-            }
-
-            let admitted = self.admit(run_id, &goal, &plan, run.iterations).await?;
-            let ready = self
-                .store
-                .ready_tasks(run_id, self.config.batch_size as u32)
-                .await?;
-
-            if ready.is_empty() {
-                if admitted == 0 {
-                    stop_condition = StopCondition::WorkExhausted;
-                    break;
-                }
-                continue;
-            }
-
-            // Ordinary work is capped below the output reserve (SPEC §6).
-            let ceiling = goal
-                .budget
-                .max_model_calls
-                .saturating_sub(goal.budget.reserve_calls_for_output);
-            self.dispatch(run_id, &goal, &plan, ready, &work, ceiling)
-                .await?;
-            let iteration = self.store.bump_iteration(run_id).await?;
-            self.snapshot(run_id, iteration).await?;
-        }
+        // A last research result may request a check after the final dispatch
+        // credit was spent. Preserve it as explicitly unfinished, not absent.
+        let iteration = self.store.get_run(run_id).await?.iterations;
+        self.admit(&goal, &plan, iteration, 0).await?;
+        // Final synthesis must see the checks a hard limit prevented, rather
+        // than discovering their cancellation only after writing its answer.
+        self.store.cancel_pending_tasks(run_id).await?;
 
         // The final deliverable draws on the output reserve and runs only if
         // permitted and budgeted; when it cannot, that is recorded (SPEC §6).
@@ -271,11 +261,6 @@ impl Scheduler {
         } else {
             stop_condition
         };
-
-        // A finished run holds no open work: whatever was admitted but never
-        // dispatched (parked behind a failed prerequisite, or simply left
-        // over) is closed with the run rather than shown as queued forever.
-        self.store.cancel_pending_tasks(run_id).await?;
 
         // The watch must not reopen a pause after the run is over; settle
         // any wait that was still open (a stop during an outage).
@@ -305,6 +290,144 @@ impl Scheduler {
         }
         self.summarize(run_id, state, Some(stop_condition), uncertain, skipped)
             .await
+    }
+
+    /// Keep the runnable window full without waiting for unrelated tasks.
+    /// Model-round credits are durable; accepted tools drain separately.
+    async fn research(
+        &self,
+        goal: &Goal,
+        plan: &Plan,
+        work: &CancellationToken,
+    ) -> Result<StopCondition> {
+        let run_id = &goal.run_id;
+        let width = self.config.limits.global_max();
+        let ceiling = goal
+            .budget
+            .max_model_calls
+            .saturating_sub(goal.budget.reserve_calls_for_output);
+        let mut running = RunningTasks::new();
+        let mut stopping = None;
+        let mut checkpoint = self.store.get_run(run_id).await?.iterations;
+
+        // Even a storage failure must not drop JoinSet and abort useful
+        // siblings. Drain their outcomes before returning the first fault;
+        // failed settlements remain durable running work for reconciliation.
+        let result = async {
+            loop {
+                let run = self.store.get_run(run_id).await?;
+                if self.cancel.is_cancelled() || run.state == RunState::Cancelled {
+                    self.cancel.cancel();
+                    stopping = Some(StopCondition::Cancelled);
+                } else if stopping.is_none() && run.iterations >= goal.budget.max_iterations {
+                    stopping = Some(StopCondition::RoundsCompleted);
+                }
+
+                let mut blocked = None;
+                if !self.cancel.is_cancelled() {
+                    self.admit(
+                        goal,
+                        plan,
+                        run.iterations,
+                        if stopping.is_none() {
+                            width.saturating_sub(running.len()).saturating_mul(2)
+                        } else {
+                            0
+                        },
+                    )
+                    .await?;
+                    blocked = self
+                        .start_ready(goal, plan, work, ceiling, stopping.is_some(), &mut running)
+                        .await?;
+                }
+                if stopping.is_none() {
+                    let run = self.store.get_run(run_id).await?;
+                    if run.iterations >= goal.budget.max_iterations {
+                        stopping = Some(StopCondition::RoundsCompleted);
+                    } else if running.is_empty() && blocked.is_none() {
+                        let usage = self.store.budget_usage(run_id).await?;
+                        if let Some(condition) = supervisor::should_stop(
+                            &self.store,
+                            run_id,
+                            goal,
+                            &usage,
+                            run.iterations,
+                        )
+                        .await?
+                        {
+                            stopping = Some(condition);
+                        } else if let Some(iteration) =
+                            self.store.finish_partial_iteration(run_id).await?
+                        {
+                            // A partially filled round can be quiescent because
+                            // its input-less trials already ran. Advance it once
+                            // before considering another stochastic trial.
+                            self.snapshot(run_id, iteration).await?;
+                            checkpoint = iteration;
+                            continue;
+                        } else {
+                            stopping = Some(StopCondition::WorkExhausted);
+                        }
+                    }
+                }
+
+                if running.is_empty() {
+                    if let Some(condition) = stopping.clone().filter(|_| blocked.is_none()) {
+                        self.store.finish_partial_iteration(run_id).await?;
+                        let iteration = self.store.get_run(run_id).await?.iterations;
+                        if iteration > checkpoint {
+                            self.snapshot(run_id, iteration).await?;
+                        }
+                        return Ok(condition);
+                    } else if let Some(task) = blocked {
+                        // No local worker can release this resource (the limits
+                        // may be shared). Wait without abandoning the task, and
+                        // still let a durable or local stop interrupt the wait.
+                        let tool = task
+                            .payload
+                            .as_ref()
+                            .and_then(|p| p["request"]["program"].as_str());
+                        let permit = tokio::select! {
+                            biased;
+                            _ = work.cancelled() => continue,
+                            permit = self.config.limits.acquire(task.role, tool) => permit,
+                        };
+                        if self
+                            .store
+                            .claim_task_in_round(
+                                &task.id,
+                                self.config.batch_size,
+                                goal.budget.max_iterations,
+                            )
+                            .await?
+                        {
+                            let task = self.store.get_task(&task.id).await?;
+                            self.start_task(goal, plan, task, work, ceiling, permit, &mut running)
+                                .await?;
+                        }
+                    }
+                } else {
+                    // Commit before the next refill: only durable results may
+                    // unlock a dependent task or change Supervisor selection.
+                    self.settle_next(&mut running).await?;
+                    let iteration = self.store.get_run(run_id).await?.iterations;
+                    if iteration > checkpoint && iteration < goal.budget.max_iterations {
+                        self.snapshot(run_id, iteration).await?;
+                        checkpoint = iteration;
+                    }
+                }
+            }
+        }
+        .await;
+        let mut result = result;
+        while !running.is_empty() {
+            if let Err(error) = self.settle_next(&mut running).await
+                && result.is_ok()
+            {
+                result = Err(error);
+            }
+        }
+        result
     }
 
     async fn deliverable_done(&self, run_id: &RunId) -> Result<bool> {
@@ -407,24 +530,31 @@ impl Scheduler {
                 .await?;
         }
 
-        let ready: Vec<Task> = self
-            .store
-            .ready_tasks(run_id, 1)
-            .await?
-            .into_iter()
-            .filter(|t| t.id == task_id)
-            .collect();
-        if !ready.is_empty() {
-            // The deliverable may spend the output reserve.
-            self.dispatch(
-                run_id,
+        // Ordinary work has drained. The deliverable alone may spend the
+        // output reserve, and does not consume a research-round credit.
+        let permit = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => {
+                let reason = "run was cancelled before the final meta-review";
+                self.store.cancel_pending_tasks(run_id).await?;
+                self.record_skip(run_id, reason).await?;
+                return Ok(Some(reason.to_string()));
+            }
+            permit = self.config.limits.acquire(task.role, None) => permit,
+        };
+        if self.store.claim_task(&task_id).await? {
+            let mut running = RunningTasks::new();
+            self.start_task(
                 goal,
                 plan,
-                ready,
+                self.store.get_task(&task_id).await?,
                 cancel,
                 goal.budget.max_model_calls,
+                permit,
+                &mut running,
             )
             .await?;
+            self.settle_next(&mut running).await?;
         }
 
         // The deliverable ran under the same bounds as the rest of the run;
@@ -465,33 +595,30 @@ impl Scheduler {
     }
 
     /// Ask the Supervisor for work and persist it before dispatch (SPEC §6).
-    async fn admit(
-        &self,
-        run_id: &RunId,
-        goal: &Goal,
-        plan: &Plan,
-        iteration: u32,
-    ) -> Result<usize> {
-        let existing = self
-            .store
-            .count_tasks_in_state(run_id, TaskState::Pending)
-            .await?;
-        if existing as usize >= self.config.batch_size {
-            return Ok(0);
-        }
-
-        let work = supervisor::select_work(
+    async fn admit(&self, goal: &Goal, plan: &Plan, iteration: u32, limit: usize) -> Result<usize> {
+        let run_id = &goal.run_id;
+        let mut work = supervisor::select_work(
             &self.store,
             run_id,
             goal,
             plan,
             &self.config.weights,
-            self.config.batch_size - existing as usize,
+            limit,
             iteration,
         )
         .await?;
 
+        let ceiling = goal
+            .budget
+            .max_model_calls
+            .saturating_sub(goal.budget.reserve_calls_for_output);
+        let usage = self.store.budget_usage(run_id).await?;
+        let mut available_calls = ceiling.saturating_sub(usage.committed_calls());
         let mut admitted = 0;
+        let mut model_work = 0;
+        // Record every selected approved check first, even when the tool lane
+        // is occupied or all model-call capacity is temporarily reserved.
+        work.sort_by_key(|item| item.role != Role::Tool);
         for item in work {
             // The idempotency key names the work and the scheduling round.
             // Restart within a round reuses the task; a later round proposing
@@ -499,13 +626,25 @@ impl Scheduler {
             // synthesis) is a distinct stochastic trial with its own identity
             // and seed (SPEC §9.2).
             let dedupe = format!(
-                "{}:{}:{}:{}:iter{iteration}",
+                "{}:{}:{}:{}:iter{iteration}:trial{}",
                 plan.id,
                 item.role.as_str(),
                 item.strategy,
-                item.input_refs.join(",")
+                item.input_refs.join(","),
+                item.payload
+                    .as_ref()
+                    .and_then(|payload| payload.get("trial"))
+                    .unwrap_or(&serde_json::Value::Null),
             );
             let task = self.build_task(run_id, goal, plan, &item, &dedupe)?;
+            if task.reservation.model_calls > 0
+                && (self.cancel.is_cancelled() || model_work == limit)
+            {
+                continue;
+            }
+            if task.reservation.model_calls > available_calls {
+                continue;
+            }
 
             let task_id = self.store.enqueue_task(&task, Some(&dedupe)).await?;
             if task_id != task.id {
@@ -537,9 +676,13 @@ impl Scheduler {
                 Err(e) => return Err(e),
             }
 
+            available_calls = available_calls.saturating_sub(task.reservation.model_calls);
             let decision = supervisor::scheduling_decision(run_id, &item, &task.id);
             self.store.insert_decision(&decision).await?;
             admitted += 1;
+            if task.reservation.model_calls > 0 {
+                model_work += 1;
+            }
         }
         Ok(admitted)
     }
@@ -552,9 +695,36 @@ impl Scheduler {
         work: &supervisor::WorkItem,
         identity: &str,
     ) -> Result<Task> {
-        // Model calls a task may need: a debate can take several turns.
+        // Reserve every call this task can make before admission, rather
+        // than discovering a multi-pair proximity task is unaffordable midway.
         let calls = match (work.role, work.strategy.as_str()) {
-            (Role::Tool, _) => 0,
+            (Role::Tool, _) | (Role::Search, "acquire") => 0,
+            (Role::Proximity, "cluster") => {
+                let bound = if work.input_refs.is_empty() {
+                    6
+                } else {
+                    let n = work.input_refs.len();
+                    n.saturating_mul(n.saturating_sub(1))
+                        .saturating_div(2)
+                        .min(6) as u32
+                };
+                match work
+                    .payload
+                    .as_ref()
+                    .and_then(|payload| payload.get("model_calls"))
+                {
+                    Some(value) => value
+                        .as_u64()
+                        .and_then(|n| u32::try_from(n).ok())
+                        .filter(|n| *n <= bound)
+                        .ok_or_else(|| {
+                            Error::validation(format!(
+                                "proximity model_calls must be an integer from 0 to {bound}"
+                            ))
+                        })?,
+                    None => bound,
+                }
+            }
             (_, "debate") => goal.budget.max_debate_turns.clamp(1, 10),
             _ => 1,
         };
@@ -596,29 +766,96 @@ impl Scheduler {
         })
     }
 
-    /// Dispatch ready tasks concurrently, bounded by the configured limits.
-    /// `work` cancels every task's model calls: it fires on a stop request
-    /// and at the wall-clock deadline. `ceiling` is the model-call limit
-    /// this work may spend up to; each task starts attempts against its own
-    /// reservation, then leases headroom under the ceiling from the durable
-    /// ledger, so retries can never overrun the budget.
-    async fn dispatch(
+    /// Start only ready tasks whose resource permits are available now.
+    /// Pending dependencies and busy tools never occupy the runnable window.
+    async fn start_ready(
         &self,
-        run_id: &RunId,
         goal: &Goal,
         plan: &Plan,
-        ready: Vec<Task>,
         work: &CancellationToken,
         ceiling: u32,
+        non_model_only: bool,
+        running: &mut RunningTasks,
+    ) -> Result<Option<Task>> {
+        let width = self.config.limits.global_max();
+        if running.len() >= width || work.is_cancelled() {
+            return Ok(None);
+        }
+        // Scan past resource-blocked tasks rather than letting a high-priority
+        // tool backlog hide runnable model work further down the queue.
+        let mut ready = self.store.ready_tasks(&goal.run_id, u32::MAX).await?;
+        let mut tools_running = running
+            .identities
+            .values()
+            .filter(|(_, role)| *role == Role::Tool)
+            .count();
+        // Keep both lanes moving: seed an idle tool lane, but leave one
+        // shared slot for models. A one-worker runtime alternates lanes.
+        let tools_first = if width == 1 {
+            running.prefer_tool
+        } else {
+            tools_running == 0
+        };
+        ready.sort_by_key(|task| (task.role == Role::Tool) != tools_first);
+        let mut blocked = None;
+        for task in ready {
+            if non_model_only && task.reservation.model_calls > 0 {
+                continue;
+            }
+            if task.role == Role::Tool && !non_model_only && width > 1 && tools_running >= width - 1
+            {
+                continue;
+            }
+            if running.len() >= width || work.is_cancelled() {
+                break;
+            }
+            let tool = task
+                .payload
+                .as_ref()
+                .and_then(|p| p["request"]["program"].as_str());
+            let Some(permit) = self.config.limits.try_acquire(task.role, tool) else {
+                if blocked.is_none() {
+                    blocked = Some(task);
+                }
+                continue;
+            };
+            if !self
+                .store
+                .claim_task_in_round(&task.id, self.config.batch_size, goal.budget.max_iterations)
+                .await?
+            {
+                continue;
+            }
+            let task = self.store.get_task(&task.id).await?;
+            if task.role == Role::Tool {
+                tools_running += 1;
+            }
+            self.start_task(goal, plan, task, work, ceiling, permit, running)
+                .await?;
+        }
+        Ok(blocked)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn start_task(
+        &self,
+        goal: &Goal,
+        plan: &Plan,
+        task: Task,
+        work: &CancellationToken,
+        ceiling: u32,
+        permit: super::limits::Permits,
+        running: &mut RunningTasks,
     ) -> Result<()> {
-        let feedback = self.store.latest_feedback(run_id).await?;
-        let overview_hints: Vec<String> = self
-            .store
-            .list_decisions_of_kind(run_id, DecisionKind::MetaFeedback)
-            .await?
+        let (feedback, decisions) = tokio::try_join!(
+            self.store.latest_feedback(&goal.run_id),
+            self.store
+                .list_decisions_of_kind(&goal.run_id, DecisionKind::MetaFeedback),
+        )?;
+        let overview_hints = decisions
             .iter()
             .rev()
-            .find_map(|d| d.payload["underexplored"].as_array().cloned())
+            .find_map(|d| d.payload["underexplored"].as_array())
             .map(|a| {
                 a.iter()
                     .filter_map(|v| v.as_str().map(str::to_string))
@@ -626,98 +863,81 @@ impl Scheduler {
             })
             .unwrap_or_default();
 
-        let mut set: JoinSet<(TaskId, Result<super::TaskOutcome>)> = JoinSet::new();
+        let mut ctx = AgentContext::new(
+            self.store.clone(),
+            self.provider.clone(),
+            self.prompts.clone(),
+            goal.run_id.clone(),
+            goal.clone(),
+            plan.clone(),
+            task.permissions.clone(),
+            task.seed,
+            work.clone(),
+        );
+        ctx.feedback = feedback;
+        ctx.overview_hints = overview_hints;
+        ctx.model = task.model.clone();
+        ctx.set_call_allowance(&task, ceiling);
 
-        for task in ready {
-            if !self.store.claim_task(&task.id).await? {
-                continue; // Another worker took it.
+        let task_id = task.id.clone();
+        let role = task.role;
+        let handle = running.joins.spawn(async move {
+            let _permit = permit;
+            let outcome = execute_task(&ctx, &task).await;
+            (task.id, outcome)
+        });
+        running.identities.insert(handle.id(), (task_id, role));
+        running.prefer_tool = role != Role::Tool;
+        Ok(())
+    }
+
+    async fn settle_next(&self, running: &mut RunningTasks) -> Result<()> {
+        let Some(joined) = running.joins.join_next_with_id().await else {
+            return Ok(());
+        };
+        let (worker_id, task_id, result) = match joined {
+            Ok((worker_id, (task_id, result))) => (worker_id, task_id, result),
+            Err(error) => {
+                let (task_id, _) = running.identities.remove(&error.id()).ok_or_else(|| {
+                    Error::validation("worker exited without a durable task identity")
+                })?;
+                self.store
+                    .settle_worker_loss(
+                        &task_id,
+                        error.is_cancelled(),
+                        &format!("task worker failed: {error}"),
+                    )
+                    .await?;
+                return Ok(());
             }
-            // The claim advanced the attempt counter that keys this
-            // attempt's budget records.
-            let task = self.store.get_task(&task.id).await?;
-
-            let mut ctx = AgentContext::new(
-                self.store.clone(),
-                self.provider.clone(),
-                self.prompts.clone(),
-                run_id.clone(),
-                goal.clone(),
-                plan.clone(),
-                task.permissions.clone(),
-                task.seed,
-                work.clone(),
-            );
-            ctx.feedback = feedback.clone();
-            ctx.overview_hints = overview_hints.clone();
-            ctx.model = task.model.clone();
-            ctx.set_call_allowance(&task, ceiling);
-
-            let limits = self.config.limits.clone();
-            let task_id = task.id.clone();
-            let tool = task
-                .payload
-                .as_ref()
-                .and_then(|p| p["request"]["program"].as_str().map(str::to_string));
-
-            set.spawn(async move {
-                // The permit is held for the task's lifetime and released on
-                // drop, including on cancellation.
-                let _permit = limits.acquire(task.role, tool.as_deref()).await;
-                let outcome = execute_task(&ctx, &task).await;
-                (task_id, outcome)
-            });
-        }
-
-        while let Some(joined) = set.join_next().await {
-            let (task_id, result) = match joined {
-                Ok(pair) => pair,
-                Err(e) if e.is_cancelled() => continue,
-                Err(e) => {
-                    tracing::error!(error = %e, "task panicked");
-                    continue;
+        };
+        running.identities.remove(&worker_id);
+        match result {
+            Ok(outcome) => {
+                self.store
+                    .commit_task(
+                        &task_id,
+                        outcome.state,
+                        &outcome.batch,
+                        outcome.cost,
+                        outcome.error,
+                        outcome.failure,
+                    )
+                    .await?;
+            }
+            Err(e @ Error::Storage(_)) | Err(e @ Error::Migration(_)) => {
+                let requeued = self
+                    .store
+                    .requeue_task(&task_id, &e.to_string(), &CostActual::default())
+                    .await?;
+                if !requeued {
+                    tracing::warn!(task = %task_id, error = %e, "task failed permanently");
                 }
-            };
-
-            match result {
-                // A provider failure arriving here is a permanent refusal
-                // and final for the task; a transient outage never reaches
-                // here, the adapter waits it out (SPEC §6, §9.1).
-                Ok(outcome) => {
-                    self.store
-                        .commit_task(
-                            &task_id,
-                            outcome.state,
-                            &outcome.batch,
-                            outcome.cost,
-                            outcome.error,
-                            outcome.failure,
-                        )
-                        .await?;
-                }
-                Err(e @ Error::Storage(_)) | Err(e @ Error::Migration(_)) => {
-                    // The store failed mid-task: nothing was recorded, so the
-                    // attempt's consumption is unknown and cannot be settled.
-                    // Retry within bounds.
-                    let requeued = self
-                        .store
-                        .requeue_task(&task_id, &e.to_string(), &CostActual::default())
-                        .await?;
-                    if !requeued {
-                        tracing::warn!(task = %task_id, error = %e, "task failed permanently");
-                    }
-                }
-                Err(e) => {
-                    self.store
-                        .commit_task(
-                            &task_id,
-                            TaskState::Failed,
-                            &RecordBatch::default(),
-                            CostActual::default(),
-                            Some(e.to_string()),
-                            None,
-                        )
-                        .await?;
-                }
+            }
+            Err(e) => {
+                self.store
+                    .settle_worker_loss(&task_id, false, &e.to_string())
+                    .await?;
             }
         }
         Ok(())

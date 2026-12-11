@@ -1,0 +1,1 @@
+ALTER TABLE runs ADD COLUMN dispatches_in_iteration INTEGER NOT NULL DEFAULT 0;

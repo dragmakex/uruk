@@ -40,6 +40,12 @@ notes in grounding[].supports and grounding[].locator, using only source IDs
 from the supplied material. Do not invent titles, URLs, results, or unsupported
 implementation details; say when the material does not provide them.
 
+Predictions and falsifiers must each contain a substantive check, and the validation
+plan is required. Use domain-appropriate observations, experiments, proofs, or
+counterexamples; if empirical testing is inappropriate, explain the appropriate
+check explicitly in these existing fields. Never fabricate tests or results.
+Only exact IDs in the source/passages supplied to this call are valid grounding.
+
 Respond with a single JSON object and no other text:
 
 {

@@ -1,6 +1,7 @@
 //! Tournament matches and Elo ratings (SPEC §7).
 
 use super::ids::*;
+use super::{Evidence, EvidenceLink, ResearchItem, Review, Source};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
@@ -87,6 +88,9 @@ pub struct Match {
     pub rubric_id: PlanId,
     /// Hash of the evidence snapshot both sides were given.
     pub evidence_snapshot: ContentHash,
+    /// Exact candidate inputs captured together; absent only on historical records.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub judgement_snapshot: Option<JudgementSnapshot>,
     /// True when the pair was shuffled before presentation. `item_a` is
     /// always the candidate the judge saw first, so a positional verdict maps
     /// back to a stable ID without further bookkeeping.
@@ -104,6 +108,65 @@ pub struct Match {
     pub produced_by: Option<TaskId>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+}
+
+/// Inputs pinned by one database read transaction, in presentation order.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JudgementSnapshot {
+    pub rubric_id: PlanId,
+    pub first: CandidateSnapshot,
+    pub second: CandidateSnapshot,
+}
+
+impl JudgementSnapshot {
+    /// Hash the exact candidate strings supplied in the judge's prompt slots.
+    pub fn input_hash(&self) -> crate::Result<ContentHash> {
+        Ok(ContentHash::of_str(&serde_json::to_string(&(
+            &self.rubric_id,
+            self.first.hypothesis_input()?,
+            self.first.review_input()?,
+            self.second.hypothesis_input()?,
+            self.second.review_input()?,
+        ))?))
+    }
+}
+
+/// All substantive records used to judge one immutable candidate version.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CandidateSnapshot {
+    pub item: ResearchItem,
+    pub evidence_version: u64,
+    pub reviews: Vec<Review>,
+    pub links: Vec<EvidenceLink>,
+    pub evidence: Vec<Evidence>,
+    pub sources: Vec<Source>,
+}
+
+impl CandidateSnapshot {
+    pub fn hypothesis_input(&self) -> crate::Result<String> {
+        Ok(serde_json::to_string_pretty(&self.item)?)
+    }
+
+    /// Preserve review substance and complete evidence, never reviewer scores.
+    pub fn review_input(&self) -> crate::Result<String> {
+        let reviews = self
+            .reviews
+            .iter()
+            .map(|review| {
+                let mut value = serde_json::to_value(review)?;
+                if let Some(object) = value.as_object_mut() {
+                    object.remove("score");
+                }
+                Ok(value)
+            })
+            .collect::<crate::Result<Vec<_>>>()?;
+        Ok(serde_json::to_string_pretty(&serde_json::json!({
+            "reviews": reviews,
+            "claim_links": self.links,
+            "evidence": self.evidence,
+            "sources": self.sources,
+        }))?)
+    }
 }
 
 /// A candidate's rating within one rubric cohort (SPEC §7).

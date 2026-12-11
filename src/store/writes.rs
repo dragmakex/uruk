@@ -28,6 +28,7 @@ pub struct RecordBatch {
     pub artifacts: Vec<Artifact>,
     pub experiments: Vec<Experiment>,
     pub clusters: Vec<Cluster>,
+    pub proximity_batches: Vec<super::ProximityBatch>,
     pub feedback: Vec<Feedback>,
     /// Cohort enrolments at the initial rating.
     pub ratings: Vec<(ItemId, PlanId)>,
@@ -46,6 +47,7 @@ impl RecordBatch {
         refs.extend(self.artifacts.iter().map(|a| a.id.0.clone()));
         refs.extend(self.experiments.iter().map(|e| e.id.0.clone()));
         refs.extend(self.clusters.iter().map(|c| c.id.0.clone()));
+        refs.extend(self.proximity_batches.iter().map(|batch| batch.id.clone()));
         refs.extend(self.feedback.iter().map(|f| f.id.0.clone()));
         refs.extend(self.matches.iter().map(|(m, _)| m.id.0.clone()));
         refs
@@ -96,6 +98,9 @@ impl RecordBatch {
         }
         for c in &self.clusters {
             insert_cluster_in_tx(conn, c).await?;
+        }
+        for batch in &self.proximity_batches {
+            super::proximity::insert_batch_in_tx(conn, batch).await?;
         }
         for f in &self.feedback {
             insert_feedback_in_tx(conn, f).await?;
@@ -687,17 +692,6 @@ pub(crate) async fn link_evidence_in_tx(
     .execute(&mut *conn)
     .await?;
 
-    // Only evidence that bears on the claim's truth invalidates a ranking.
-    if matches!(
-        link.relation,
-        EvidenceRelation::Supports | EvidenceRelation::Contradicts
-    ) {
-        sqlx::query("UPDATE ratings SET stale = 1, updated_at = ? WHERE item_id = ?")
-            .bind(to_rfc3339(now()))
-            .bind(link.item_id.as_str())
-            .execute(&mut *conn)
-            .await?;
-    }
     Ok(())
 }
 
@@ -707,10 +701,12 @@ pub(crate) async fn insert_review_in_tx(
     conn: &mut SqliteConnection,
     review: &Review,
 ) -> Result<()> {
-    let hash: Option<String> = sqlx::query_scalar("SELECT content_hash FROM items WHERE id = ?")
-        .bind(review.item_id.as_str())
-        .fetch_optional(&mut *conn)
-        .await?;
+    let hash: Option<String> =
+        sqlx::query_scalar("SELECT content_hash FROM items WHERE id = ? AND run_id = ?")
+            .bind(review.item_id.as_str())
+            .bind(review.run_id.as_str())
+            .fetch_optional(&mut *conn)
+            .await?;
     let Some(hash) = hash else {
         return Err(Error::not_found(format!(
             "review targets unknown item {}",
@@ -739,6 +735,15 @@ pub(crate) async fn insert_review_in_tx(
     .bind(to_rfc3339(review.created_at))
     .execute(&mut *conn)
     .await?;
+    if review.invalidates() {
+        set_disposition_in_tx(
+            conn,
+            &review.item_id,
+            &Disposition::Blocked,
+            Some("review rejected the candidate or found a fundamental defect"),
+        )
+        .await?;
+    }
     Ok(())
 }
 

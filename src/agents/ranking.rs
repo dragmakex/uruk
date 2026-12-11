@@ -6,7 +6,6 @@
 
 use super::context::AgentContext;
 use super::outputs::{self, DebateStatus, JudgedOutcome, RankingDebateTurn, RankingOutput};
-use super::reflection::render_item;
 use crate::prompts::ids;
 use crate::records::*;
 use crate::{Error, Result};
@@ -47,16 +46,31 @@ pub async fn compare(
     let swap = rng.gen_bool(0.5);
     let (first, second) = if swap { (b, a) } else { (a, b) };
 
-    let review_first = judge_reviews(ctx, first).await?;
-    let review_second = judge_reviews(ctx, second).await?;
-    let snapshot = evidence_snapshot(ctx, first, second).await?;
+    let snapshot = ctx
+        .store
+        .judgement_snapshot(&ctx.run_id, &ctx.plan.id, &first.id, &second.id)
+        .await?;
+    for candidate in [&snapshot.first, &snapshot.second] {
+        if !candidate.reviews.iter().any(Review::passes_initial)
+            || candidate.reviews.iter().any(Review::invalidates)
+        {
+            return Err(Error::validation(
+                "ranking requires an explicit passing initial screen and no invalidating review",
+            ));
+        }
+    }
+    let review_first = snapshot.first.review_input()?;
+    let review_second = snapshot.second.review_input()?;
+    let hypothesis_first = snapshot.first.hypothesis_input()?;
+    let hypothesis_second = snapshot.second.hypothesis_input()?;
+    let input_hash = snapshot.input_hash()?;
 
     let (outcome, rationale, missing, cost, transcript) = match method {
         MatchMethod::Pairwise => {
             let bindings = ctx
                 .base_bindings_for(ids::RANKING_PAIRWISE)
-                .set("hypothesis 1", render_item(first))
-                .set("hypothesis 2", render_item(second))
+                .set("hypothesis 1", &hypothesis_first)
+                .set("hypothesis 2", &hypothesis_second)
                 .set("review 1", review_first)
                 .set("review 2", review_second);
 
@@ -72,8 +86,15 @@ pub async fn compare(
             )
         }
         MatchMethod::Debate => {
-            let result =
-                debate(ctx, first, second, &review_first, &review_second, max_turns).await?;
+            let result = debate(
+                ctx,
+                &hypothesis_first,
+                &hypothesis_second,
+                &review_first,
+                &review_second,
+                max_turns,
+            )
+            .await?;
             (
                 result.outcome,
                 result.rationale,
@@ -104,7 +125,8 @@ pub async fn compare(
             item_a: first.id.clone(),
             item_b: second.id.clone(),
             rubric_id: ctx.plan.id.clone(),
-            evidence_snapshot: snapshot,
+            evidence_snapshot: input_hash,
+            judgement_snapshot: Some(snapshot),
             order_randomized: swap,
             method,
             judge_model: ctx.model(),
@@ -149,8 +171,8 @@ struct DebateOutcome {
 /// Multi-turn comparison debate (2025 Fig. A.5).
 async fn debate(
     ctx: &AgentContext,
-    first: &ResearchItem,
-    second: &ResearchItem,
+    first: &str,
+    second: &str,
     review_first: &str,
     review_second: &str,
     max_turns: u32,
@@ -163,8 +185,8 @@ async fn debate(
     while turn <= cap {
         let bindings = ctx
             .base_bindings_for(ids::RANKING_DEBATE)
-            .set("hypothesis 1", render_item(first))
-            .set("hypothesis 2", render_item(second))
+            .set("hypothesis 1", first)
+            .set("hypothesis 2", second)
             .set("review 1", review_first)
             .set("review 2", review_second)
             .set("turn", turn.to_string())
@@ -214,67 +236,6 @@ async fn debate(
         cost,
         transcript,
     })
-}
-
-/// Render an item's reviews for a judge: substance without numeric scores.
-///
-/// SPEC §7 step 2: "omit independent reviewers' numeric scores from the
-/// judge's input because they may not be comparable; retain their evidence and
-/// substantive criticisms." Elo and credits are likewise absent.
-async fn judge_reviews(ctx: &AgentContext, item: &ResearchItem) -> Result<String> {
-    let reviews = ctx.store.list_reviews_for_item(&item.id).await?;
-    if reviews.is_empty() {
-        return Ok("(no review available for this candidate)".to_string());
-    }
-
-    let mut out = String::new();
-    for review in &reviews {
-        let view = review.judge_view();
-        out.push_str(&format!(
-            "[{} review]\n{}\n",
-            view.strategy.as_str(),
-            view.assessment_text
-        ));
-        if !view.objections.is_empty() {
-            out.push_str("Objections:\n");
-            for o in &view.objections {
-                out.push_str(&format!("- {o}\n"));
-            }
-        }
-        if !view.unknowns.is_empty() {
-            out.push_str("Unresolved:\n");
-            for u in &view.unknowns {
-                out.push_str(&format!("- {u}\n"));
-            }
-        }
-        out.push_str(&format!(
-            "Evidence items considered: {}\n\n",
-            view.evidence_count
-        ));
-    }
-    Ok(out)
-}
-
-/// A hash of the evidence both sides were shown (SPEC §7 step 2).
-async fn evidence_snapshot(
-    ctx: &AgentContext,
-    a: &ResearchItem,
-    b: &ResearchItem,
-) -> Result<ContentHash> {
-    let mut parts = Vec::new();
-    for item in [a, b] {
-        let links = ctx.store.list_evidence_links(&item.id).await?;
-        for l in links {
-            parts.push(format!(
-                "{}:{}:{}",
-                item.id,
-                l.evidence_id,
-                l.relation.as_str()
-            ));
-        }
-    }
-    parts.sort();
-    Ok(ContentHash::of_str(&parts.join("|")))
 }
 
 fn min_id<'a>(a: &'a ItemId, b: &'a ItemId) -> &'a str {

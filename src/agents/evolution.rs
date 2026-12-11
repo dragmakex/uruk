@@ -29,13 +29,35 @@ pub enum EvolutionStrategy {
     Feasibility,
     /// Transfer a principle by analogy into a new mechanism (2025 Fig. A.7).
     Analogy,
+    Grounding,
+    Combination,
+    Simplification,
+    Divergent,
 }
 
 impl EvolutionStrategy {
+    pub fn parse(strategy: &str) -> Result<Self> {
+        match strategy {
+            "feasibility" => Ok(Self::Feasibility),
+            "analogy" => Ok(Self::Analogy),
+            "grounding" => Ok(Self::Grounding),
+            "combination" => Ok(Self::Combination),
+            "simplification" => Ok(Self::Simplification),
+            "divergent" => Ok(Self::Divergent),
+            _ => Err(Error::validation(format!(
+                "unknown evolution strategy {strategy:?}"
+            ))),
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Feasibility => "feasibility",
             Self::Analogy => "analogy",
+            Self::Grounding => "grounding",
+            Self::Combination => "combination",
+            Self::Simplification => "simplification",
+            Self::Divergent => "divergent",
         }
     }
 
@@ -43,6 +65,10 @@ impl EvolutionStrategy {
         match self {
             Self::Feasibility => ids::EVOLUTION_FEASIBILITY,
             Self::Analogy => ids::EVOLUTION_ANALOGY,
+            Self::Grounding => ids::EVOLUTION_GROUNDING,
+            Self::Combination => ids::EVOLUTION_COMBINATION,
+            Self::Simplification => ids::EVOLUTION_SIMPLIFICATION,
+            Self::Divergent => ids::EVOLUTION_DIVERGENT,
         }
     }
 }
@@ -53,29 +79,13 @@ pub async fn improve_feasibility(
     parent: &ResearchItem,
     task_id: Option<TaskId>,
 ) -> Result<Evolved> {
-    let reviews = render_reviews(ctx, parent).await?;
-
-    let bindings = ctx
-        .base_bindings_for(ids::EVOLUTION_FEASIBILITY)
-        .set("hypothesis", render_item(parent))
-        .set("reviews", reviews)
-        .set("constraints", render_constraints(ctx))
-        .set("articles_with_reasoning", ctx.render_sources(8).await?);
-
-    let completion = ctx
-        .call(EvolutionStrategy::Feasibility.template(), bindings)
-        .await?;
-    let evolved: EvolvedHypothesis = outputs::parse(&completion.text)?;
-    evolved.validate()?;
-
-    finish(
+    evolve(
         ctx,
-        evolved,
-        vec![parent.id.clone()],
+        std::slice::from_ref(parent),
         EvolutionStrategy::Feasibility,
-        completion.cost,
         task_id,
     )
+    .await
 }
 
 /// Produce one new candidate by analogy from several inspirations (Fig. A.7).
@@ -84,40 +94,85 @@ pub async fn through_analogy(
     inspirations: &[ResearchItem],
     task_id: Option<TaskId>,
 ) -> Result<Evolved> {
-    if inspirations.is_empty() {
+    evolve(ctx, inspirations, EvolutionStrategy::Analogy, task_id).await
+}
+
+/// Produce an independently reviewable child retaining every supplied parent.
+pub async fn evolve(
+    ctx: &AgentContext,
+    parents: &[ResearchItem],
+    strategy: EvolutionStrategy,
+    task_id: Option<TaskId>,
+) -> Result<Evolved> {
+    if parents.is_empty() || (strategy == EvolutionStrategy::Combination && parents.len() < 2) {
         return Err(Error::validation(
-            "analogical evolution needs at least one inspiring concept",
+            "evolution needs parents; combination needs at least two",
         ));
     }
-
-    let rendered = inspirations
-        .iter()
-        .map(render_item)
-        .collect::<Vec<_>>()
-        .join("\n\n---\n\n");
-
-    let bindings = ctx
-        .base_bindings_for(ids::EVOLUTION_ANALOGY)
-        .set("hypotheses", rendered)
-        .set("articles_with_reasoning", ctx.render_sources(8).await?);
-
-    let completion = ctx
-        .call(EvolutionStrategy::Analogy.template(), bindings)
-        .await?;
+    let mut rendered = String::new();
+    let mut reviews = String::new();
+    let mut query = ctx.goal.question.clone();
+    for parent in parents {
+        rendered.push_str(&format!(
+            "\n\n--- Parent {} ---\n{}",
+            parent.id,
+            render_item(parent)
+        ));
+        reviews.push_str(&format!(
+            "\nParent {}:\n{}",
+            parent.id,
+            render_reviews(ctx, parent).await?
+        ));
+        query.push_str(&format!("\n{}\n{}", parent.title, parent.content));
+    }
+    // Parent prerequisites acquire hypothesis-targeted search data. This query
+    // selects relevant passages from that data without performing new retrieval.
+    let grounding = ctx.grounding_input(&query, 8).await?;
+    let template = strategy.template();
+    let mut bindings = ctx
+        .base_bindings_for(template)
+        .set("articles_with_reasoning", &grounding.text);
+    let constraints = render_constraints(ctx);
+    for (key, value) in [
+        ("hypothesis", rendered.as_str()),
+        ("hypotheses", rendered.as_str()),
+        ("reviews", reviews.as_str()),
+        ("constraints", constraints.as_str()),
+    ] {
+        if ctx.template_uses(template, key) {
+            bindings = bindings.set(key, value);
+        }
+    }
+    let completion = ctx.call(template, bindings).await?;
     let evolved: EvolvedHypothesis = outputs::parse(&completion.text)?;
     evolved.validate()?;
-
-    // All inspirations are parents: SPEC §15.8 requires preserving every
-    // parent ID so borrowed evidence stays traceable.
-    let parents = inspirations.iter().map(|i| i.id.clone()).collect();
-    finish(
+    grounding.validate(
+        evolved
+            .hypothesis
+            .grounding
+            .iter()
+            .map(|g| g.source_id.as_str()),
+    )?;
+    if evolved.discriminating_test.trim().is_empty()
+        && evolved.discriminating_prediction.trim().is_empty()
+    {
+        return Err(Error::validation(
+            "evolved item requires a discriminating test or prediction",
+        ));
+    }
+    let mut result = finish(
         ctx,
         evolved,
-        parents,
-        EvolutionStrategy::Analogy,
+        parents.iter().map(|parent| parent.id.clone()).collect(),
+        strategy,
         completion.cost,
         task_id,
-    )
+    )?;
+    result.child.author = Author::Agent {
+        role: Role::Evolution.as_str().to_string(),
+        strategy: strategy.as_str().to_string(),
+    };
+    Ok(result)
 }
 
 fn finish(
@@ -128,7 +183,25 @@ fn finish(
     cost: CostActual,
     task_id: Option<TaskId>,
 ) -> Result<Evolved> {
-    let derivation = evolved.derivation();
+    let discriminating_test = if evolved.discriminating_test.trim().is_empty() {
+        evolved.discriminating_prediction.clone()
+    } else {
+        evolved.discriminating_test.clone()
+    };
+    let mut derivation = evolved.derivation();
+    if !evolved.borrowed_vs_new_evidence.trim().is_empty() {
+        derivation.push_str(&format!(
+            "\nEvidence provenance: {}",
+            evolved.borrowed_vs_new_evidence
+        ));
+    }
+    derivation.push_str(&format!("\nDiscriminating test: {discriminating_test}"));
+    if !evolved.remaining_limitations.trim().is_empty() {
+        derivation.push_str(&format!(
+            "\nRemaining limitations: {}",
+            evolved.remaining_limitations
+        ));
+    }
     let child = build_item(
         ctx,
         &evolved.hypothesis,
@@ -140,11 +213,6 @@ fn finish(
 
     // A child starts unrated and unreviewed. Nothing here copies the parent's
     // assessment, rating, or evidence links (SPEC §5).
-    let discriminating_test = if evolved.discriminating_test.is_empty() {
-        evolved.discriminating_prediction.clone()
-    } else {
-        evolved.discriminating_test.clone()
-    };
 
     Ok(Evolved {
         child,

@@ -1,0 +1,210 @@
+mod common;
+
+use common::*;
+use time::OffsetDateTime;
+use uruk::agents::supervisor::{self, Weights, WorkItem};
+use uruk::provider::MockProvider;
+use uruk::records::*;
+
+async fn selected(f: &Fixture, roles: &[Role], limit: usize, iteration: u32) -> Vec<WorkItem> {
+    let mut plan = f.plan.clone();
+    plan.roles = roles.iter().map(|r| r.as_str().to_string()).collect();
+    supervisor::select_work(
+        &f.store,
+        &f.run_id,
+        &f.goal,
+        &plan,
+        &Weights::default(),
+        limit,
+        iteration,
+    )
+    .await
+    .unwrap()
+}
+
+fn queued(f: &Fixture, proposal: &WorkItem) -> Task {
+    Task {
+        id: TaskId::new(),
+        schema_version: SCHEMA_VERSION,
+        run_id: f.run_id.clone(),
+        role: proposal.role,
+        strategy: proposal.strategy.clone(),
+        goal_id: f.goal.id.clone(),
+        plan_id: f.plan.id.clone(),
+        input_hash: ContentHash::of_str("policy test"),
+        input_refs: proposal.input_refs.clone(),
+        prompt_id: None,
+        prompt_hash: None,
+        model: Some("mock".into()),
+        provider: Some("mock".into()),
+        payload: proposal.payload.clone(),
+        feedback_id: None,
+        depends_on: vec![],
+        priority: proposal.priority,
+        priority_rationale: proposal.rationale.clone(),
+        permissions: f.goal.permissions.clone(),
+        reservation: CostReservation { model_calls: 1 },
+        state: TaskState::Pending,
+        attempts: 0,
+        max_attempts: 1,
+        seed: 1,
+        output_refs: vec![],
+        actual_cost: CostActual::default(),
+        error: None,
+        failure: None,
+        created_at: OffsetDateTime::now_utc(),
+        started_at: None,
+        finished_at: None,
+    }
+}
+
+#[tokio::test]
+async fn unavailable_pair_does_not_stall_other_comparisons() {
+    let f = fixture(MockProvider::new()).await;
+    for name in ["alpha", "beta", "gamma"] {
+        let item = seed_item(&f, name).await;
+        seed_review(&f, &item).await;
+    }
+    let first = selected(&f, &[Role::Ranking], 20, 0).await;
+    let busy = &first[0];
+    let task = queued(&f, busy);
+    f.store.enqueue_task(&task, None).await.unwrap();
+    let next = selected(&f, &[Role::Ranking], 20, 0).await;
+    assert!(
+        next.iter()
+            .all(|w| w.input_refs[..2] != busy.input_refs[..2])
+    );
+    assert!(
+        next.iter().any(|w| w.role == Role::Ranking),
+        "an independent pair must remain available"
+    );
+    f.store
+        .complete_task(
+            &task.id,
+            TaskState::Completed,
+            vec![],
+            CostActual::default(),
+            None,
+        )
+        .await
+        .unwrap();
+    let after = selected(&f, &[Role::Ranking], 20, 0).await;
+    assert!(
+        after
+            .iter()
+            .any(|w| w.input_refs[..2] != busy.input_refs[..2])
+    );
+}
+
+#[tokio::test]
+async fn generation_is_not_tied_to_dispatch_round_parity() {
+    let f = fixture(MockProvider::new()).await;
+    let even = selected(&f, &[Role::Generation], 20, 0).await;
+    let odd = selected(&f, &[Role::Generation], 20, 999).await;
+    let identities = |work: Vec<WorkItem>| {
+        work.into_iter()
+            .map(|w| (w.strategy, w.payload))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(identities(even), identities(odd));
+}
+
+#[tokio::test]
+async fn in_flight_producers_share_one_budget_aware_candidate_bound() {
+    let f = fixture_with(MockProvider::new(), |g| {
+        g.budget.max_model_calls = 8;
+        g.budget.reserve_calls_for_output = 2;
+    })
+    .await;
+    let work = selected(&f, &[Role::Generation], 20, 0).await;
+    assert_eq!(
+        work.len(),
+        3,
+        "six working calls cover three generation/screen opportunities"
+    );
+    for proposal in &work {
+        f.store
+            .enqueue_task(&queued(&f, proposal), None)
+            .await
+            .unwrap();
+    }
+    assert!(
+        selected(&f, &[Role::Generation], 20, 0).await.is_empty(),
+        "queued producers already own the remaining opportunities"
+    );
+}
+
+#[tokio::test]
+async fn exploration_can_continue_after_twelve_candidates() {
+    let f = fixture(MockProvider::new()).await;
+    for n in 0..13 {
+        let mut item = seed_item(&f, &format!("seed {n}")).await;
+        item.id = ItemId::new();
+        item.author = Author::Agent {
+            role: "generation".into(),
+            strategy: "literature".into(),
+        };
+        f.store.insert_item(&item).await.unwrap();
+    }
+    assert!(
+        selected(&f, &[Role::Generation], 4, 0)
+            .await
+            .iter()
+            .any(|w| w.role == Role::Generation)
+    );
+}
+
+#[tokio::test]
+async fn all_approved_checks_survive_zero_model_selection_capacity() {
+    let f = fixture_with(MockProvider::new(), |g| {
+        g.permissions.execute = true;
+        g.permissions.allowed_tools = vec!["sh".into()];
+    })
+    .await;
+    let item = seed_item(&f, "checked claim").await;
+    let mut review = seed_review(&f, &item).await;
+    review.id = ReviewId::new();
+    review.execution_requests = (0..7)
+        .map(|n| {
+            serde_json::json!({
+                "program":"sh", "args":["-c",format!("printf {n}")], "inputs":[],
+                "purpose":"evaluate a separate boundary condition", "target_claim":"checked claim"
+            })
+        })
+        .collect();
+    f.store.insert_review(&review).await.unwrap();
+    let work = selected(&f, &[Role::Generation], 0, 0).await;
+    assert_eq!(work.iter().filter(|w| w.role == Role::Tool).count(), 7);
+    assert!(work.iter().all(|w| w.role == Role::Tool));
+}
+
+#[tokio::test]
+async fn unscreened_and_unknown_screening_never_enter_ranking() {
+    let f = fixture(MockProvider::new()).await;
+    let a = seed_item(&f, "unscreened").await;
+    let b = seed_item(&f, "unknown historical screen").await;
+    let mut review = seed_review(&f, &b).await;
+    review.id = ReviewId::new();
+    review.item_id = a.id.clone();
+    review.item_hash = a.content_hash.clone();
+    review.verdict = None;
+    f.store.insert_review(&review).await.unwrap();
+    assert!(selected(&f, &[Role::Ranking], 20, 0).await.is_empty());
+}
+
+#[tokio::test]
+async fn independent_generation_trials_have_distinct_durable_identities() {
+    let f = fixture(MockProvider::new()).await;
+    let work = selected(&f, &[Role::Generation], 8, 0).await;
+    let identities: std::collections::BTreeSet<_> = work
+        .iter()
+        .map(|w| format!("{}:{}", w.strategy, w.payload.as_ref().unwrap()["trial"]))
+        .collect();
+    assert_eq!(identities.len(), work.len());
+    assert!(
+        work.iter().filter(|w| w.strategy == "assumptions").count() > 1
+            || work.iter().filter(|w| w.strategy == "literature").count() > 1
+            || work.iter().filter(|w| w.strategy == "debate").count() > 1,
+        "one strategy must support more than one concurrent trial"
+    );
+}

@@ -456,6 +456,7 @@ async fn run_snapshot_ranks_items_by_rating_and_counts_reviews() {
         .await
         .unwrap();
     let m = uruk::records::Match {
+        judgement_snapshot: None,
         id: uruk::records::MatchId::new(),
         schema_version: uruk::records::SCHEMA_VERSION,
         run_id: fixture.run_id.clone(),
@@ -475,11 +476,14 @@ async fn run_snapshot_ranks_items_by_rating_and_counts_reviews() {
         produced_by: None,
         created_at: time::OffsetDateTime::now_utc(),
     };
-    fixture
-        .store
-        .commit_match(&m, "web-api-test-match", uruk::records::DEFAULT_K)
-        .await
-        .unwrap();
+    common::commit_match(
+        &fixture.store,
+        &m,
+        "web-api-test-match",
+        uruk::records::DEFAULT_K,
+    )
+    .await
+    .unwrap();
 
     let uri = format!("/api/runs/{}", fixture.run_id);
     let response = app.oneshot(get(&uri)).await.unwrap();
@@ -510,6 +514,7 @@ async fn tournament_feed_reports_each_match_with_its_rating_movement() {
             .unwrap();
     }
     let m = uruk::records::Match {
+        judgement_snapshot: None,
         id: uruk::records::MatchId::new(),
         schema_version: uruk::records::SCHEMA_VERSION,
         run_id: fixture.run_id.clone(),
@@ -529,11 +534,14 @@ async fn tournament_feed_reports_each_match_with_its_rating_movement() {
         produced_by: None,
         created_at: time::OffsetDateTime::now_utc(),
     };
-    fixture
-        .store
-        .commit_match(&m, "tournament-feed-test", uruk::records::DEFAULT_K)
-        .await
-        .unwrap();
+    common::commit_match(
+        &fixture.store,
+        &m,
+        "tournament-feed-test",
+        uruk::records::DEFAULT_K,
+    )
+    .await
+    .unwrap();
 
     let uri = format!("/api/runs/{}/tournament", fixture.run_id);
     let response = app.oneshot(get(&uri)).await.unwrap();
@@ -1346,6 +1354,7 @@ async fn candidate_history_answers_from_that_candidate_side_of_each_match() {
     }
 
     let base = uruk::records::Match {
+        judgement_snapshot: None,
         id: uruk::records::MatchId::new(),
         schema_version: uruk::records::SCHEMA_VERSION,
         run_id: fixture.run_id.clone(),
@@ -1365,11 +1374,14 @@ async fn candidate_history_answers_from_that_candidate_side_of_each_match() {
         produced_by: None,
         created_at: time::OffsetDateTime::now_utc(),
     };
-    fixture
-        .store
-        .commit_match(&base, "history-test-1", uruk::records::DEFAULT_K)
-        .await
-        .unwrap();
+    common::commit_match(
+        &fixture.store,
+        &base,
+        "history-test-1",
+        uruk::records::DEFAULT_K,
+    )
+    .await
+    .unwrap();
 
     // Second match: alpha is now `item_b`, so the perspective flips.
     let mut second = base.clone();
@@ -1379,11 +1391,14 @@ async fn candidate_history_answers_from_that_candidate_side_of_each_match() {
     second.outcome = uruk::records::MatchOutcome::WinA;
     second.rationale = "Gamma survives the counterexample; Alpha does not.".into();
     second.created_at = base.created_at + time::Duration::seconds(5);
-    fixture
-        .store
-        .commit_match(&second, "history-test-2", uruk::records::DEFAULT_K)
-        .await
-        .unwrap();
+    common::commit_match(
+        &fixture.store,
+        &second,
+        "history-test-2",
+        uruk::records::DEFAULT_K,
+    )
+    .await
+    .unwrap();
 
     let uri = format!(
         "/api/runs/{}/items/{}/matches",

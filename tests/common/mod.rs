@@ -76,11 +76,15 @@ pub fn debate_final_json(title: &str, claim: &str) -> String {
 pub fn review_json(assessment: &str, objection: &str, fatal: bool) -> String {
     let _ = assessment;
     serde_json::json!({
+        "verdict": if fatal { "reject" } else { "pass" },
+        "novelty_assessment": "Novelty remains unestablished beyond material supplied for this review.",
         "assessment_text": format!("review finding: {objection}"),
         "evidence": [],
         "objections": [{
             "description": objection,
             "fatal": fatal,
+            "fundamental": fatal,
+            "rationale": if fatal { "the central premise cannot hold" } else { "repairable uncertainty" },
             "targets": "the central claim",
             "suggested_check": "run a controlled replication"
         }],
@@ -93,6 +97,8 @@ pub fn review_json(assessment: &str, objection: &str, fatal: bool) -> String {
 /// A source-grounded review citing one real source.
 pub fn full_review_json(source_id: &str, relation: &str) -> String {
     serde_json::json!({
+        "verdict": "pass",
+        "novelty_assessment": "The supplied material does not establish prior publication of this mechanism; novelty remains limited to searched coverage.",
         "assessment_text": "grounded finding: the cited passage bears on the claim",
         "evidence": [{
             "source_id": source_id,
@@ -113,6 +119,7 @@ pub fn full_review_json(source_id: &str, relation: &str) -> String {
 /// A review that asks for a contained computational check.
 pub fn exec_request_review_json(program: &str, args: &[&str], input: &str) -> String {
     serde_json::json!({
+        "verdict": "pass",
         "assessment_text": "screening: the claim can be checked by computation",
         "evidence": [],
         "objections": [],
@@ -343,6 +350,24 @@ pub fn campaign_provider(source_id: &str) -> MockProvider {
         .rule(anchor::RANKING_DEBATE, ranking_debate_final_json("win_2"))
         .rule(anchor::EVOLUTION_FEASIBILITY, evolution_json())
         .rule(anchor::EVOLUTION_ANALOGY, analogy_json())
+        .rule(
+            "testable conditional subassumptions",
+            hypothesis_json(
+                "Conditional mechanism",
+                "a testable intermediate condition explains the observation",
+            ),
+        )
+        .rule(
+            "expanding the existing research frontier",
+            hypothesis_json(
+                "Unexplored mechanism",
+                "a distinct interaction predicts the discrepancy",
+            ),
+        )
+        .rule("evidence-grounded reconstruction", evolution_json())
+        .rule("mechanistic combination", evolution_json())
+        .rule("minimal sufficient mechanism", evolution_json())
+        .rule("divergent alternative mechanism", analogy_json())
         .rule(anchor::PROXIMITY, proximity_json())
         .rule(anchor::META_REVIEW, meta_review_json())
         .rule(anchor::META_OVERVIEW, overview_json())
@@ -512,6 +537,7 @@ pub async fn seed_item(f: &Fixture, title: &str) -> ResearchItem {
 /// Insert a plain review of an item, so it counts as reviewed.
 pub async fn seed_review(f: &Fixture, item: &ResearchItem) -> Review {
     let review = Review {
+        verdict: Some(ReviewVerdict::Pass),
         id: ReviewId::new(),
         schema_version: SCHEMA_VERSION,
         run_id: f.run_id.clone(),
@@ -599,6 +625,7 @@ pub async fn seed_observation_review(
     observations: Vec<ObservationNote>,
 ) -> Review {
     let review = Review {
+        verdict: Some(ReviewVerdict::Pass),
         id: ReviewId::new(),
         schema_version: SCHEMA_VERSION,
         run_id: f.run_id.clone(),
@@ -658,4 +685,39 @@ pub fn containment_available() -> bool {
         return false;
     }
     true
+}
+
+/// Capture the exact inputs before committing a synthetic comparison.
+pub async fn commit_match(
+    store: &Store,
+    proposed: &Match,
+    key: &str,
+    k: f64,
+) -> uruk::Result<bool> {
+    let mut judged = proposed.clone();
+    let snapshot = store
+        .judgement_snapshot(
+            &judged.run_id,
+            &judged.rubric_id,
+            &judged.item_a,
+            &judged.item_b,
+        )
+        .await?;
+    judged.evidence_snapshot = snapshot.input_hash()?;
+    judged.judgement_snapshot = Some(snapshot);
+    store.commit_match(&judged, key, k).await
+}
+
+pub async fn attach_snapshot(store: &Store, proposed: &mut Match) {
+    let snapshot = store
+        .judgement_snapshot(
+            &proposed.run_id,
+            &proposed.rubric_id,
+            &proposed.item_a,
+            &proposed.item_b,
+        )
+        .await
+        .unwrap();
+    proposed.evidence_snapshot = snapshot.input_hash().unwrap();
+    proposed.judgement_snapshot = Some(snapshot);
 }

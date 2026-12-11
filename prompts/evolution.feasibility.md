@@ -7,6 +7,9 @@ Goal: {goal}
 Evaluation criteria:
 {preferences}
 
+Selective meta-review guidance (apply where relevant, not to homogenise ideas):
+{instructions}
+
 Original conceptualisation:
 {hypothesis}
 
@@ -46,6 +49,14 @@ and why that source helps someone understand this particular idea. Put those
 notes in grounding[].supports and grounding[].locator, using only source IDs
 from the supplied material. Do not invent titles, URLs, results, or unsupported
 implementation details; say when the material does not provide them.
+
+Predictions and falsifiers must be nonempty and substantive; validation_plan is
+required. Use experiments, observations, proofs, counterexamples, or an explicit
+domain-appropriate explanation in these fields, never fabricated tests/results.
+Only exact source IDs in the supplied source/passages are valid grounding; parent
+citations alone are not supplied evidence. Keep grounding empty when none is given.
+State the provenance of retained/rejected assumptions and distinguish evidence for
+the parent from evidence for the child. A discriminating test is mandatory.
 
 Respond with a single JSON object and no other text:
 

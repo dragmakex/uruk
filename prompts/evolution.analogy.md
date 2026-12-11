@@ -6,6 +6,15 @@ Goal: {goal}
 Criteria for a robust hypothesis:
 {preferences}
 
+Selective meta-review guidance (apply where relevant, not to homogenise ideas):
+{instructions}
+
+Reviews of the inspirations:
+{reviews}
+
+Actual resources and constraints:
+{constraints}
+
 Inspiration (draw analogy and inspiration, not direct replication):
 {hypotheses}
 
@@ -41,6 +50,15 @@ notes in grounding[].supports and grounding[].locator, using only source IDs
 from the supplied material. Do not invent titles, URLs, results, or unsupported
 implementation details; say when the material does not provide them.
 
+Predictions and falsifiers must be nonempty and substantive; validation_plan is
+required. Use experiments, observations, proofs, counterexamples, or an explicit
+domain-appropriate explanation in these fields, never fabricated tests/results.
+Only exact source IDs in the supplied source/passages are valid grounding; parent
+citations alone are not supplied evidence. Keep grounding empty when none is given.
+Identify retained and rejected assumptions for every parent. The child is immutable,
+requires independent review, and inherits no Elo or support from its inspirations.
+The discriminating prediction must describe a check with different parent/child outcomes.
+
 Respond with a single JSON object and no other text:
 
 {
@@ -57,5 +75,9 @@ Respond with a single JSON object and no other text:
   "analogy_source": "<which inspiration, and what maps onto what>",
   "analogy_failure_modes": ["<where the analogy could break>", "..."],
   "discriminating_prediction": "<a prediction distinguishing this from its inspirations>",
-  "borrowed_vs_new_evidence": "<what evidence supports the analogy source versus this mechanism>"
+  "borrowed_vs_new_evidence": "<what evidence supports the analogy source versus this mechanism>",
+  "changes": "<what changed relative to each parent and why>",
+  "assumptions_retained": ["<inherited assumption and reason>"],
+  "assumptions_rejected": ["<rejected assumption and reason>"],
+  "remaining_limitations": "<remaining uncertainty>"
 }

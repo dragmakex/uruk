@@ -13,7 +13,7 @@
 
 use super::AppState;
 use crate::records::{RunId, RunState};
-use crate::runtime::{Scheduler, SchedulerConfig};
+use crate::runtime::Scheduler;
 use crate::store::QueueState;
 use crate::{Result, report};
 use std::time::Duration;
@@ -153,7 +153,7 @@ async fn execute(state: &AppState, run_id: &RunId) -> Execution {
     let scheduler = Scheduler::new(
         state.store().clone(),
         state.provider().clone(),
-        SchedulerConfig::default(),
+        state.config().scheduler.clone(),
     );
     state.set_executing(Some(run_id.clone()));
     let result = scheduler.run(run_id).await;

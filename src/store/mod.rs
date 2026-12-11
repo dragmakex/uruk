@@ -4,9 +4,11 @@
 //! Model agents return *proposed* records; nothing here accepts a write that
 //! has not passed the §4.3 and §7 gates.
 
+mod judgements;
 mod lock;
 mod owners;
 mod passages;
+mod proximity;
 mod queries;
 mod queue;
 mod run_panels;
@@ -20,6 +22,7 @@ mod writes;
 pub use lock::ProjectLock;
 pub use owners::{OwnerDigest, SourceFilter};
 pub use passages::{OwnedPassageHit, PassageHit, StoredPassage, sanitize_match_query};
+pub use proximity::{ProximityBatch, ProximityEdge};
 pub use queries::{ItemSummary, RunOverview};
 pub use queue::{ENGINE_OWNER, QueueContext, QueueEntry, QueueState, QueueStatus, RunTiming};
 pub use run_panels::{

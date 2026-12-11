@@ -172,6 +172,7 @@ async fn discovery_campaign_preserves_parents() {
     f.store.ensure_rating(&parent.id, &f.plan.id).await.unwrap();
     let other = seed_item(&f, "rival").await;
     let m = Match {
+        judgement_snapshot: None,
         id: MatchId::new(),
         schema_version: SCHEMA_VERSION,
         run_id: f.run_id.clone(),
@@ -191,7 +192,9 @@ async fn discovery_campaign_preserves_parents() {
         produced_by: None,
         created_at: OffsetDateTime::now_utc(),
     };
-    f.store.commit_match(&m, "m1", DEFAULT_K).await.unwrap();
+    common::commit_match(&f.store, &m, "m1", DEFAULT_K)
+        .await
+        .unwrap();
     let parent_rating = f
         .store
         .get_rating(&parent.id, &f.plan.id)
@@ -254,6 +257,7 @@ async fn evidence_integrity_holds() {
     f.store.ensure_rating(&a.id, &f.plan.id).await.unwrap();
     f.store.ensure_rating(&b.id, &f.plan.id).await.unwrap();
     let m = Match {
+        judgement_snapshot: None,
         id: MatchId::new(),
         schema_version: SCHEMA_VERSION,
         run_id: f.run_id.clone(),
@@ -273,7 +277,9 @@ async fn evidence_integrity_holds() {
         produced_by: None,
         created_at: OffsetDateTime::now_utc(),
     };
-    f.store.commit_match(&m, "m", DEFAULT_K).await.unwrap();
+    common::commit_match(&f.store, &m, "m", DEFAULT_K)
+        .await
+        .unwrap();
     assert!(
         !f.store
             .get_rating(&a.id, &f.plan.id)
@@ -343,6 +349,7 @@ async fn tournament_integrity_holds() {
     f.store.ensure_rating(&b.id, &f.plan.id).await.unwrap();
 
     let mk = |outcome: MatchOutcome| Match {
+        judgement_snapshot: None,
         id: MatchId::new(),
         schema_version: SCHEMA_VERSION,
         run_id: f.run_id.clone(),
@@ -364,10 +371,14 @@ async fn tournament_integrity_holds() {
     };
 
     // Insufficient basis: no update at all.
-    f.store
-        .commit_match(&mk(MatchOutcome::InsufficientBasis), "k0", DEFAULT_K)
-        .await
-        .unwrap();
+    common::commit_match(
+        &f.store,
+        &mk(MatchOutcome::InsufficientBasis),
+        "k0",
+        DEFAULT_K,
+    )
+    .await
+    .unwrap();
     let r = f
         .store
         .get_rating(&a.id, &f.plan.id)
@@ -378,8 +389,7 @@ async fn tournament_integrity_holds() {
     assert_eq!(r.matches_played, 0);
 
     // A draw between equals leaves ratings unchanged but counts the match.
-    f.store
-        .commit_match(&mk(MatchOutcome::Draw), "k1", DEFAULT_K)
+    common::commit_match(&f.store, &mk(MatchOutcome::Draw), "k1", DEFAULT_K)
         .await
         .unwrap();
     let r = f
@@ -392,8 +402,7 @@ async fn tournament_integrity_holds() {
     assert_eq!(r.matches_played, 1);
 
     // A win updates once, and a replay does not update again.
-    f.store
-        .commit_match(&mk(MatchOutcome::WinA), "k2", DEFAULT_K)
+    common::commit_match(&f.store, &mk(MatchOutcome::WinA), "k2", DEFAULT_K)
         .await
         .unwrap();
     let after = f
@@ -404,9 +413,7 @@ async fn tournament_integrity_holds() {
         .unwrap();
     assert!((after.rating - 1216.0).abs() < 1e-9, "{}", after.rating);
 
-    let applied = f
-        .store
-        .commit_match(&mk(MatchOutcome::WinA), "k2", DEFAULT_K)
+    let applied = common::commit_match(&f.store, &mk(MatchOutcome::WinA), "k2", DEFAULT_K)
         .await
         .unwrap();
     assert!(!applied);
@@ -452,6 +459,8 @@ async fn presentation_order_is_randomized_and_mapped_back() {
     let f = fixture(MockProvider::new().default_reply(ranking_json("win_1"))).await;
     let a = seed_item(&f, "alpha").await;
     let b = seed_item(&f, "beta").await;
+    seed_review(&f, &a).await;
+    seed_review(&f, &b).await;
 
     // Different seeds present different orders; each is recorded honestly.
     let mut orders = std::collections::BTreeSet::new();
@@ -801,9 +810,8 @@ async fn tool_allowlist_is_enforced() {
     }
 }
 
-/// The full evidence loop executes an allowed computational check without a
-/// human approval gate, feeds the result into a recurrent review, and reaches
-/// `Supported` through the store's evidence gate (SPEC §5, §8, §13).
+/// The full evidence loop executes an allowed computational check, then
+/// records a source-grounded interpretation without promoting a truth label.
 #[tokio::test]
 #[cfg(unix)]
 async fn allowed_execution_runs_without_approval_and_supports_the_claim() {
@@ -836,6 +844,8 @@ async fn allowed_execution_runs_without_approval_and_supports_the_claim() {
             let end = start + prompt[start..].find(']').unwrap();
             let evidence_id = &prompt[start..end];
             serde_json::json!({
+                "verdict": "pass",
+                "novelty_assessment": "This computation checks the supplied dataset, not novelty beyond it.",
                 "assessment_text": "the computed mean is 2, which bears on the claim",
                 "proposed_assessment": "plausible",
                 "evidence": [{

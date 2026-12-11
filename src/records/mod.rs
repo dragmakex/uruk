@@ -19,7 +19,9 @@ pub use execution::{ExecutionRequest, Reproduction, ReproductionVerdict};
 pub use goal::{Budget, Goal, InputRef, Permissions, Plan, Rubric, StopCondition};
 pub use ids::*;
 pub use item::{Author, HypothesisFields, ItemKind, ItemState, ReadingNote, ResearchItem};
-pub use review::{JudgeReviewView, Objection, ObservationNote, Review, ReviewStrategy};
+pub use review::{
+    JudgeReviewView, Objection, ObservationNote, Review, ReviewStrategy, ReviewVerdict,
+};
 pub use run::{CampaignSnapshot, Cluster, Critique, Feedback, Run, RunState, StrategyOutcome};
 pub use source::{AccessLevel, Locator, Origin, SearchRecord, Source};
 pub use task::{

@@ -472,6 +472,16 @@ impl Store {
     }
 
     pub async fn list_clusters(&self, run_id: &RunId) -> Result<Vec<Cluster>> {
+        // Each assessed batch is a complete partition, never union partitions
+        // from overlapping tasks (including tasks that finished out of order).
+        let latest: Option<String> = sqlx::query_scalar(
+            "SELECT body FROM proximity_batches WHERE run_id = ? ORDER BY version DESC, id DESC LIMIT 1",
+        )
+        .bind(run_id.as_str()).fetch_optional(self.pool()).await?;
+        if let Some(body) = latest {
+            let batch: super::ProximityBatch = serde_json::from_str(&body)?;
+            return Ok(batch.clusters);
+        }
         let rows = sqlx::query_scalar(
             "SELECT body FROM clusters WHERE run_id = ? ORDER BY created_at, id",
         )
@@ -656,6 +666,7 @@ pub(crate) async fn commit_match_in_tx(
         return Ok(false);
     }
 
+    let (ineligibility, fresh) = super::judgements::match_eligibility_in_tx(conn, m).await?;
     // Read current ratings inside the transaction so concurrent matches
     // cannot interleave a lost update.
     let (mut ra, mut played_a) = fetch_rating(conn, &m.item_a, &m.rubric_id).await?;
@@ -664,8 +675,16 @@ pub(crate) async fn commit_match_in_tx(
     let mut stored = m.clone();
     stored.rating_a_before = ra;
     stored.rating_b_before = rb;
+    if let Some(reason) = &ineligibility {
+        stored.rationale = format!(
+            "{}\n\nRating not applied: {reason}. Original judge outcome: {}.",
+            stored.rationale,
+            stored.outcome.as_str(),
+        );
+        stored.outcome = MatchOutcome::InsufficientBasis;
+    }
 
-    if m.outcome.updates_ratings() {
+    if stored.outcome.updates_ratings() {
         let (na, nb) = apply_elo(ra, rb, m.outcome, k);
         ra = na;
         rb = nb;
@@ -692,10 +711,10 @@ pub(crate) async fn commit_match_in_tx(
     .execute(&mut *conn)
     .await?;
 
-    if m.outcome.updates_ratings() {
-        // A refreshed comparison clears the stale flag for both sides.
-        upsert_rating(conn, &m.item_a, &m.rubric_id, ra, played_a).await?;
-        upsert_rating(conn, &m.item_b, &m.rubric_id, rb, played_b).await?;
+    if stored.outcome.updates_ratings() {
+        // An old in-flight comparison must not erase newer invalidation.
+        upsert_rating(conn, &m.item_a, &m.rubric_id, ra, played_a, !fresh).await?;
+        upsert_rating(conn, &m.item_b, &m.rubric_id, rb, played_b, !fresh).await?;
     }
     Ok(true)
 }
@@ -728,20 +747,22 @@ async fn upsert_rating(
     rubric_id: &PlanId,
     rating: f64,
     played: u32,
+    stale: bool,
 ) -> Result<()> {
     sqlx::query(
         "INSERT INTO ratings (item_id, rubric_id, rating, matches_played, stale, updated_at)
-         VALUES (?, ?, ?, ?, 0, ?)
+         VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(item_id, rubric_id) DO UPDATE SET
              rating = excluded.rating,
              matches_played = excluded.matches_played,
-             stale = 0,
+             stale = excluded.stale,
              updated_at = excluded.updated_at",
     )
     .bind(item_id.as_str())
     .bind(rubric_id.as_str())
     .bind(rating)
     .bind(played)
+    .bind(stale as i64)
     .bind(to_rfc3339(now()))
     .execute(conn)
     .await?;

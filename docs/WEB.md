@@ -135,11 +135,17 @@ turns between browsers (see "Taking turns" below):
   reply) is terminal for that task at once. Completion timeouts instead
   enter the same recovery loop; each send is bounded, and Stop cancels both
   in-flight requests and backoff waits. Retries can incur unknown provider cost.
-- Campaign rounds are scheduling batches, not a count of tournament matches.
-  A batch of acquisitions or prerequisite work may leave research counters
-  unchanged. That is not a stopping condition: pending work is dispatched and
-  new useful work is selected until a model-work limit, completion of every configured round, cancellation,
-  or actual work exhaustion is reached.
+- Campaign rounds account for model dispatch attempts, not tournament matches
+  or synchronized batches. Each round has four credits by default, independent
+  of worker concurrency. A completion frees its worker after its records commit.
+  Round credits survive restart; retries consume credits too. Approved checks
+  remain queued while busy and use separate tool capacity, not model-round
+  credits. The finite accepted check backlog drains after model-work limits,
+  subject to Stop and failed prerequisites. Unfinished checks are disclosed in
+  final synthesis and the report, never implicitly passed. One worker panic
+  does not abort unrelated workers or discard their results.
+  Acquisitions and prerequisite work may leave research counters unchanged;
+  that alone never establishes work exhaustion.
 - **Stop** always works and is one transaction: the run is cancelled and
   leaves the queue, its undispatched tasks are cancelled with their
   reservations released, and the decision is recorded together, so a
