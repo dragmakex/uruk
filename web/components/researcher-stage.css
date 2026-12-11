@@ -16,7 +16,7 @@
   container-type: size;
   position: relative;
   width: 100%;
-  height: clamp(360px, 52vh / var(--zoom), 520px);
+  height: clamp(360px, 52vh, 520px);
   isolation: isolate;
 }
 
@@ -42,7 +42,7 @@
 }
 
 .researcher-stage--hero .researcher-stage-viewport {
-  height: clamp(390px, 56vh / var(--zoom), 540px);
+  height: clamp(390px, 56vh, 540px);
 }
 
 /* Until the stage is measured, satellites hold nominal slots; they fade in
@@ -619,15 +619,28 @@
 }
 
 /*
- * Phones and tablets: the stage is as tall as its width lets the portrait
- * be (stageGeometry: 0.687 of the width, plus the top margin), so no empty
- * band sits between the page's buttons and the Supervisor's head.
+ * Portrait tablets (including iPad Pro 12.9" portrait) and phones: fill the
+ * viewport cleanly below the hero copy without forcing vertical scroll on iPad.
  */
-@media (max-width: 1023px) {
+@media (max-width: 1023px), ((max-width: 1100px) and (orientation: portrait)) {
+  .researcher-stage--hero .researcher-stage-viewport {
+    height: min(calc(100dvh - var(--nav-height) - 430px), 74vw);
+    min-height: 360px;
+    max-height: 700px;
+    aspect-ratio: auto;
+  }
+
+  .researcher-stage--hero .stage-response-pill {
+    width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
   .researcher-stage--hero .researcher-stage-viewport {
     height: auto;
+    min-height: 0;
     aspect-ratio: 10 / 7;
-    max-height: min(600px, 62svh);
+    max-height: min(520px, 58svh);
   }
 }
 
@@ -657,28 +670,127 @@
 
 /* Landscape phones: short screens keep the stage within one view. */
 @media (max-height: 500px) and (orientation: landscape) {
-  .researcher-stage--hero .researcher-stage-viewport,
+  .researcher-stage--hero .researcher-stage-viewport {
+    aspect-ratio: auto;
+    min-height: 0;
+    height: max(200px, calc(100svh - var(--nav-height) - 110px));
+    max-height: none;
+  }
+
   .researcher-stage--live .researcher-stage-viewport {
     aspect-ratio: auto;
     min-height: 0;
-    height: max(260px, calc(100svh - var(--nav-height) - 40px));
+    height: max(240px, calc(100svh - var(--nav-height) - 48px));
     max-height: none;
   }
 }
 
 /*
- * Desktop landing (1024px+): the stage grows with the screen, capped by the
- * height left under the nav and the member pill.
+ * Landscape tablets, laptops, desktops, QHD & 4K TVs: the stage fills the
+ * available height below the nav and above its info pill without scrolling.
  */
-@media (min-width: 1024px) {
+@media (min-width: 1024px) and (min-aspect-ratio: 1/1) {
   .researcher-stage--hero .researcher-stage-viewport {
+    width: 100%;
     height: auto;
     aspect-ratio: 6 / 5;
-    min-height: 420px;
-    max-height: calc(100dvh / var(--zoom) - var(--nav-height) - 220px);
+    min-height: 360px;
+    max-height: calc(100dvh - var(--nav-height) - 148px);
   }
 
   .researcher-stage--hero .stage-response-pill {
-    width: min(100%, 760px);
+    width: 100%;
+  }
+}
+
+@media (min-width: 1600px) and (min-aspect-ratio: 1/1) {
+  .researcher-stage--hero .researcher-stage-viewport {
+    max-height: calc(100dvh - var(--nav-height) - 164px);
+  }
+}
+
+@media (min-width: 2200px) {
+  .researcher-stage {
+    gap: 18px;
+  }
+
+  .researcher-stage--live .researcher-stage-viewport {
+    height: clamp(500px, 54vh, 720px);
+  }
+
+  .researcher-stage--hero .researcher-stage-viewport {
+    max-height: calc(100dvh - var(--nav-height) - 208px);
+  }
+
+  .stage-response-pill {
+    width: min(860px, 100%);
+    padding: 18px 24px;
+    gap: 18px;
+  }
+
+  .stage-response-name {
+    font-size: 18px;
+  }
+
+  .stage-role-code {
+    font-size: 13px;
+    padding: 2px 8px;
+  }
+
+  .stage-response-badge {
+    font-size: 12.5px;
+    padding: 3px 10px;
+  }
+
+  .stage-response-text {
+    font-size: 16px;
+  }
+
+  .stage-dock-dot {
+    width: 10px;
+    height: 10px;
+  }
+}
+
+@media (min-width: 3000px) and (min-height: 1500px) {
+  .researcher-stage {
+    gap: 24px;
+  }
+
+  .researcher-stage--live .researcher-stage-viewport {
+    height: clamp(680px, 56vh, 980px);
+  }
+
+  .researcher-stage--hero .researcher-stage-viewport {
+    max-height: calc(100dvh - var(--nav-height) - 290px);
+  }
+
+  .stage-response-pill {
+    width: min(1240px, 100%);
+    padding: 26px 34px;
+    gap: 24px;
+  }
+
+  .stage-response-name {
+    font-size: 28px;
+  }
+
+  .stage-role-code {
+    font-size: 19px;
+    padding: 3px 12px;
+  }
+
+  .stage-response-badge {
+    font-size: 17px;
+    padding: 4px 14px;
+  }
+
+  .stage-response-text {
+    font-size: 24px;
+  }
+
+  .stage-dock-dot {
+    width: 14px;
+    height: 14px;
   }
 }

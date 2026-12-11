@@ -160,3 +160,32 @@
     font-size: 10.5px;
   }
 }
+
+/* ── Responsive: QHD & 4K TV ───────────────────────────────── */
+@media (min-width: 2200px) {
+  .live-dashboard-stack {
+    gap: 32px;
+  }
+
+  .live-records-shell {
+    padding: 28px 34px 32px;
+  }
+
+  .live-records-head h2 {
+    font-size: 20px;
+  }
+}
+
+@media (min-width: 3000px) and (min-height: 1500px) {
+  .live-dashboard-stack {
+    gap: 40px;
+  }
+
+  .live-records-shell {
+    padding: 36px 44px 40px;
+  }
+
+  .live-records-head h2 {
+    font-size: 26px;
+  }
+}

@@ -454,7 +454,7 @@ export function layoutStage(
   const regionHeight = height - 2 * STAGE_EDGE;
   const unit = clamp(height / 520, 1, 3.4);
 
-  let density = width >= 760 ? 0 : width >= 520 ? 1 : 2;
+  let density = width >= 620 ? 0 : width >= 460 ? 1 : 2;
   for (;;) {
     const full = satelliteSize(density, unit, 1);
     const clearance = Math.max(12, Math.round(full.width * 0.16));
