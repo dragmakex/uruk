@@ -2172,10 +2172,10 @@ a {
   border-color: color-mix(in srgb, var(--danger-ink) 45%, var(--glass-border));
 }
 
-/* ---------- landing: Stella and the research team ---------- */
+/* ---------- landing: URUKAI and the research team ---------- */
 
-/* Reserve the nav's actual height, including safe areas, and let an open
-   reasoning drawer grow the page beyond the viewport when necessary. */
+/* Fill the visible screen, reserving the actual nav height. The reasoning
+   drawer can still grow the page when it needs more room. */
 body:has(.canvas.landing),
 main:has(> .canvas.landing),
 .canvas.landing {
@@ -2188,6 +2188,7 @@ main:has(> .canvas.landing),
 .landing-stage,
 .landing-stage > .researcher-stage {
   flex: 1 0 auto;
+  min-height: 0;
 }
 
 .canvas.landing {
@@ -2211,52 +2212,63 @@ main:has(> .canvas.landing),
   gap: clamp(10px, 1.2dvh, 22px);
 }
 
+.landing-identity {
+  width: 100%;
+  padding-inline: 12px;
+  text-align: center;
+}
+
+.landing-title {
+  color: var(--ink);
+  font-size: clamp(44px, 7vw, 112px);
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: 0.08em;
+  text-indent: 0.08em;
+}
+
+.landing-caption {
+  margin: clamp(4px, 0.8dvh, 12px) 0 0;
+  color: var(--muted);
+  font-size: clamp(14px, 1.4vw, 24px);
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+.landing-caption-mobile {
+  display: none;
+}
+
 .landing-stage > .researcher-stage {
   width: 100%;
 }
 
-.landing-greeting {
-  position: relative;
-  align-self: flex-end;
-  max-width: min(92%, 39ch);
-  margin: 0 max(0px, 50% - 37ch) 0 0;
-  padding: 0.8em 1.25em;
-  border: var(--hairline) solid var(--glass-border);
-  border-radius: var(--radius-lg);
-  background: var(--surface-raised);
-  color: var(--ink);
-  font-size: clamp(15px, 2.1svh, 28px);
-  font-weight: 550;
-  line-height: 1.4;
-  text-align: center;
-  text-wrap: balance;
-}
+@media (max-width: 767px) {
+  .landing-title {
+    font-size: clamp(40px, 13vw, 72px);
+  }
 
-.landing-greeting::after {
-  content: "";
-  position: absolute;
-  left: 15%;
-  top: 100%;
-  width: 0.85em;
-  height: 0.85em;
-  background: inherit;
-  border-right: inherit;
-  border-bottom: inherit;
-  transform: translate(-50%, -50%) rotate(45deg);
-}
+  .landing-caption-mobile {
+    display: inline;
+  }
 
-@media (max-width: 640px) {
-  .landing-greeting::after {
-    left: 42%;
+  .landing-caption-desktop {
+    display: none;
   }
 }
 
 @media (max-height: 500px) and (orientation: landscape) {
-  .landing-greeting {
-    max-width: 100%;
-    margin-right: 0;
-    padding: 0.45em 1em;
-    font-size: 14px;
+  .landing-stage {
+    gap: 6px;
+  }
+
+  .landing-title {
+    font-size: clamp(26px, 8svh, 36px);
+  }
+
+  .landing-caption {
+    margin-top: 2px;
+    font-size: 12px;
   }
 }
 

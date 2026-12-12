@@ -93,7 +93,7 @@ describe("LandingStage", () => {
       name: "Live Question of run_new",
     });
     expect(live).toHaveAttribute("href", "/runs/run_new");
-    expect(screen.queryByText(/We are the URUKAI team/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "URUKAI" })).toBeInTheDocument();
     // It asks for the one run it follows, not for every run.
     expect(fetchRuns.mock.calls.map(([url]) => String(url))).toEqual([
       "/api/runs?offset=0&limit=1&state=running",

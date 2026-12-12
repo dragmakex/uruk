@@ -55,13 +55,19 @@ export function LandingStage() {
   const run = useRunningRun();
   return (
     <div className="landing-stage">
+      <header className="landing-identity">
+        <h1 className="landing-title">URUKAI</h1>
+        <p className="landing-caption">
+          <span className="landing-caption-mobile">
+            autonomous research team
+          </span>
+          <span className="landing-caption-desktop">
+            An autonomous research team for your deepest questions.
+          </span>
+        </p>
+      </header>
       {run === null ? (
-        <>
-          <p className="landing-greeting">
-            We are the URUKAI team here for your deep research questions! :)
-          </p>
-          <ResearcherStage mode="hero" />
-        </>
+        <ResearcherStage mode="hero" />
       ) : (
         <LiveLandingStage key={run.id} run={run} />
       )}
