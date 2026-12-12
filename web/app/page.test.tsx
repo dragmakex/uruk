@@ -3,17 +3,12 @@ import { describe, expect, it } from "vitest";
 import LandingPage from "./page";
 
 describe("LandingPage", () => {
-  it("links into the console from the action group", () => {
+  it("introduces the team above the supervisor without duplicating navigation", () => {
     render(<LandingPage />);
-    expect(screen.getByRole("heading", { name: "URUKAI" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Start research" }))
-      .toHaveAttribute("href", "/runs/new");
-    expect(screen.getByRole("link", { name: "Start research" }))
-      .toHaveClass("btn", "btn--cta");
-    expect(screen.getByRole("link", { name: "View runs" }))
-      .toHaveAttribute("href", "/runs");
-    expect(screen.getByRole("link", { name: "View runs" }))
-      .toHaveClass("btn", "btn--cta");
+    const greeting = screen.getByText(/We are the URUKAI team/);
+    const supervisor = screen.getByRole("button", { name: "Focus Supervisor" });
+    expect(greeting).toAppearBefore(supervisor);
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("does not explain the browser-cookie ownership model", () => {

@@ -60,6 +60,27 @@ afterEach(() => {
 });
 
 describe("ResearcherStage", () => {
+  it("keeps the cast attached to roles when optional agents arrive out of order", async () => {
+    const user = userEvent.setup();
+    const snapshot = parseRunSnapshot(snapshotFixture());
+    const roles = ["tool", "search", "meta_review", "proximity", "ranking", "reflection", "evolution"];
+    const worker = snapshot.agents[1]!;
+    const agents = [
+      ...roles.map((role) => ({ ...worker, role, current: null })),
+      ...snapshot.agents,
+    ];
+    const { container } = render(<ResearcherStage snapshot={{ ...snapshot, agents }} />);
+    expect(container.querySelector(".stage-response-name")?.textContent).toBe("Supervisor");
+    for (const [role, name] of Object.entries({
+      Generation: "Edison", Reflection: "Lilith", Ranking: "Atlas", Proximity: "Pythagoras",
+      Evolution: "York", "Meta-review": "Shaka", Search: "Iris", Tool: "Forge",
+    })) {
+      const button = screen.getByRole("button", { name: `Inspect ${role}` });
+      expect(button.querySelector("image")).toHaveAttribute("href", `/images/crew/${name.toLowerCase()}.webp`);
+      await user.click(button);
+      expect(container.querySelector(".stage-response-name")?.textContent).toBe(role);
+    }
+  });
   it("renders the interactive researcher and lets users inspect specialists directly on stage", async () => {
     const user = userEvent.setup();
     const snapshot = parseRunSnapshot(snapshotFixture());
@@ -160,7 +181,7 @@ describe("ResearcherStage", () => {
     );
   });
 
-  it("moves a satellite where it is dragged, keeps it there, and resets it", async () => {
+  it("keeps a dragged satellite in place without showing a reset action", async () => {
     const user = userEvent.setup();
     const { container, unmount } = render(<ResearcherStage mode="hero" />);
     const ranking = screen.getByRole("button", { name: "Inspect Ranking" });
@@ -192,9 +213,6 @@ describe("ResearcherStage", () => {
       Number.parseFloat(again.style.getPropertyValue("--x")),
     ).toBeCloseTo(moved, 0);
 
-    await user.click(screen.getByRole("button", { name: "Reset layout" }));
-    expect(again.style.getPropertyValue("--x")).toBe(home);
-    expect(localStorage.getItem("uruk-stage-layout-hero")).toBeNull();
     expect(screen.queryByRole("button", { name: "Reset layout" })).toBeNull();
   });
 
@@ -307,6 +325,11 @@ describe("layoutStage", () => {
     ["hero", 680, 567],
     ["hero", 560, 380],
     ["hero", 340, 340],
+    ["hero", 288, 310],
+    ["hero", 358, 630],
+    ["hero", 725, 880],
+    ["hero", 812, 200],
+    ["hero", 2320, 740],
   ];
 
   for (const [mode, width, height] of stages) {

@@ -1,25 +1,12 @@
 "use client";
 
-import Image from "next/image";
 import { Fragment, memo, useId, useMemo, useState, type ReactNode } from "react";
 import { formatModelIdentity } from "@/lib/format";
 import { roleLabel } from "@/lib/roles";
 import type { ReasoningTrace } from "@/lib/types";
 import { Button } from "./Button";
-import { MiniAgentAvatar, SATELLITE_CODE } from "./MiniAgentAvatar";
+import { MiniAgentAvatar, portraitFor } from "./MiniAgentAvatar";
 import "./thinking-bubbles.css";
-
-const ROLE_ACCENTS: Record<string, string> = {
-  supervisor: "#5b72b0",
-  generation: "#6782c9",
-  reflection: "#947cc9",
-  ranking: "#d4976c",
-  proximity: "#6a9bc4",
-  evolution: "#c77c96",
-  meta_review: "#8278b8",
-  search: "#7693bd",
-  tool: "#8a8ea8",
-};
 
 interface Block {
   kind: "heading" | "paragraph" | "list";
@@ -95,33 +82,6 @@ function parseReasoningBlocks(raw: string): Block[] {
   return blocks;
 }
 
-function BubbleAvatar({ role }: { role: string }) {
-  const accent = ROLE_ACCENTS[role] ?? "#3357b3";
-  if (role === "supervisor") {
-    return (
-      <span className="thought-avatar thought-avatar--lead" aria-hidden="true">
-        <Image
-          src="/images/supervisor-00-96.webp"
-          alt=""
-          width={40}
-          height={40}
-          unoptimized
-          className="thought-avatar-img"
-        />
-      </span>
-    );
-  }
-  return (
-    <span
-      className="thought-avatar"
-      style={{ "--thought-accent": accent } as React.CSSProperties}
-      aria-hidden="true"
-    >
-      <MiniAgentAvatar role={role} accentHex={accent} thinking={false} />
-    </span>
-  );
-}
-
 /** A trace longer than this is clipped until the reader asks for all of it. */
 const CLIP_AFTER = 1200;
 /** Never hide just a few more words behind a toggle. */
@@ -161,7 +121,9 @@ const ThoughtRow = memo(function ThoughtRow({
 
   return (
     <li className="thought-row">
-      <BubbleAvatar role={role} />
+      <span className="thought-avatar" aria-hidden="true">
+        <MiniAgentAvatar role={role} />
+      </span>
       <div className="thought-stack">
         <div className="thought-sender">
           {code && <span className="thought-code">{code}</span>}
@@ -264,8 +226,7 @@ export function ThinkingBubbles({
   compact?: boolean;
   firstStep?: number;
 }) {
-  const accent = ROLE_ACCENTS[role] ?? "#3357b3";
-  const code = role === "supervisor" ? "00" : SATELLITE_CODE[role] ?? "";
+  const { accent, code } = portraitFor(role);
   const label = roleLabel(role);
 
   return (

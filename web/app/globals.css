@@ -4,8 +4,7 @@
  * near-square, edged by one-pixel navy hairlines; controls are rectangles; idle
  * boxes are dashed; microcopy is monospace.
  *
- * Type: Oxanium (a squared, technical display face) for everything set in
- * prose and UI, JetBrains Mono for microcopy; both are self-hosted by
+ * Type: Outfit for prose and UI, JetBrains Mono for microcopy; both are self-hosted by
  * next/font (app/layout.tsx), with the system stacks behind them.
  *
  * One page width: the nav pill, the run header and every page column share
@@ -13,7 +12,7 @@
  */
 
 :root {
-  --font-sans: var(--font-oxanium), -apple-system, BlinkMacSystemFont, "Segoe UI",
+  --font-sans: var(--font-outfit), -apple-system, BlinkMacSystemFont, "Segoe UI",
     "Helvetica Neue", Arial, sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, "SF Mono", Menlo, Consolas,
     "Liberation Mono", monospace;
@@ -2173,19 +2172,26 @@ a {
   border-color: color-mix(in srgb, var(--danger-ink) 45%, var(--glass-border));
 }
 
-/* ---------- landing (editorial split + Liquid Glass) ---------- */
+/* ---------- landing: Stella and the research team ---------- */
 
-.landing-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.32fr);
-  gap: clamp(28px, 3.4vw, 72px);
-  align-items: center;
-}
-
-.landing-copy {
+/* Reserve the nav's actual height, including safe areas, and let an open
+   reasoning drawer grow the page beyond the viewport when necessary. */
+body:has(.canvas.landing),
+main:has(> .canvas.landing),
+.canvas.landing {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+}
+
+main:has(> .canvas.landing),
+.canvas.landing,
+.landing-stage,
+.landing-stage > .researcher-stage {
+  flex: 1 0 auto;
+}
+
+.canvas.landing {
+  padding-block: 2dvh max(2dvh, env(safe-area-inset-bottom));
 }
 
 .landing-eyebrow-dot {
@@ -2196,29 +2202,8 @@ a {
   box-shadow: 0 0 8px var(--fill);
 }
 
-.landing h1 {
-  font-size: clamp(46px, 5.6vw, 84px);
-  font-weight: 600;
-  line-height: 1.0;
-  letter-spacing: -0.035em;
-}
-
-.landing p.lede {
-  font-size: clamp(16.5px, 1.5vw, 22px);
-  line-height: 1.56;
-  color: var(--muted);
-  margin: clamp(16px, 2.2dvh, 32px) 0 clamp(22px, 3dvh, 40px);
-  max-width: 44ch;
-}
-
-.landing-actions {
-  display: flex;
-  justify-content: flex-start;
-  gap: clamp(12px, 1.1vw, 24px);
-  flex-wrap: wrap;
-}
-
 .landing-stage {
+  width: 100%;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -2228,6 +2213,51 @@ a {
 
 .landing-stage > .researcher-stage {
   width: 100%;
+}
+
+.landing-greeting {
+  position: relative;
+  align-self: flex-end;
+  max-width: min(92%, 39ch);
+  margin: 0 max(0px, 50% - 37ch) 0 0;
+  padding: 0.8em 1.25em;
+  border: var(--hairline) solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-size: clamp(15px, 2.1svh, 28px);
+  font-weight: 550;
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.landing-greeting::after {
+  content: "";
+  position: absolute;
+  left: 15%;
+  top: 100%;
+  width: 0.85em;
+  height: 0.85em;
+  background: inherit;
+  border-right: inherit;
+  border-bottom: inherit;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+@media (max-width: 640px) {
+  .landing-greeting::after {
+    left: 42%;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .landing-greeting {
+    max-width: 100%;
+    margin-right: 0;
+    padding: 0.45em 1em;
+    font-size: 14px;
+  }
 }
 
 /* The run the landing stage is acting out, one tap from its live view */
@@ -2263,117 +2293,9 @@ a {
   white-space: nowrap;
 }
 
-/* Landscape tablets, laptops, desktops, QHD & 4K TVs: both components fill
-   the viewport cleanly below the nav without requiring vertical scrolling. */
 @media (min-width: 1024px) and (min-aspect-ratio: 1/1) {
-  .canvas.landing {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    min-height: calc(100dvh - var(--nav-height));
-    padding-block: clamp(16px, 2.4dvh, 36px);
-  }
-
-  .landing-copy {
-    padding-left: 0;
-  }
-
-  .landing h1 {
-    font-size: clamp(60px, min(5.9vw, 9.8dvh), 210px);
-  }
-
-  .landing p.lede {
-    font-size: clamp(17px, min(1.38vw, 2.3dvh), 42px);
-    margin: clamp(18px, 2.6dvh, 44px) 0 clamp(24px, 3.4dvh, 56px);
-    max-width: 44ch;
-  }
-
   .landing-live-link {
     font-size: clamp(13px, min(0.85vw, 1.5dvh), 22px);
-  }
-}
-
-/* Portrait tablets (including iPad Pro 12.9" portrait) and phones: stack
-   copy above the stage, sized to fill the screen without scrolling on iPads. */
-@media (max-width: 1023px), ((max-width: 1100px) and (orientation: portrait)) {
-  .canvas.landing {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    min-height: calc(100dvh - var(--nav-height));
-    padding-block: clamp(16px, 2.4dvh, 32px);
-  }
-
-  .landing-hero {
-    grid-template-columns: 1fr;
-    gap: clamp(18px, 2.8dvh, 36px);
-  }
-
-  .landing h1 {
-    font-size: clamp(48px, 7.2vw, 84px);
-  }
-
-  .landing p.lede {
-    font-size: clamp(17px, 2.2vw, 22px);
-    margin: clamp(12px, 1.8dvh, 24px) 0 clamp(18px, 2.4dvh, 28px);
-    max-width: 56ch;
-  }
-}
-
-/* Landscape phones: copy and stage side by side, so the team is on screen
-   without scrolling. */
-@media (max-height: 500px) and (orientation: landscape) and (min-width: 640px) {
-  .canvas.landing {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    min-height: calc(100dvh - var(--nav-height));
-    padding-block: 10px;
-  }
-
-  .landing-hero {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 24px;
-  }
-
-  .landing h1 {
-    font-size: 36px;
-  }
-
-  .landing p.lede {
-    font-size: 14px;
-    margin: 10px 0 14px;
-  }
-}
-
-@media (max-width: 640px) {
-  .canvas.landing {
-    justify-content: flex-start;
-    min-height: 0;
-    padding-block: 20px max(28px, env(safe-area-inset-bottom));
-  }
-
-  .landing h1 {
-    font-size: clamp(34px, 9.5vw, 44px);
-  }
-
-  .landing p.lede {
-    font-size: 15px;
-    margin: 14px 0 20px;
-  }
-
-  .landing-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    width: 100%;
-  }
-
-  .landing-actions .btn {
-    width: 100%;
-    min-width: 0;
-    padding-left: 12px;
-    padding-right: 12px;
   }
 }
 

@@ -59,7 +59,7 @@ stored or system theme before first paint.
 
 Honesty notes:
 
-- Type is Oxanium (display and UI) and JetBrains Mono (microcopy), both
+- Type is Outfit (display and UI) and JetBrains Mono (microcopy), both
   open-licensed (SIL OFL) and self-hosted by `next/font`: they are fetched
   once at build time and served from this app, so no request leaves the
   browser for a font CDN.

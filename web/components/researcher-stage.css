@@ -42,7 +42,12 @@
 }
 
 .researcher-stage--hero .researcher-stage-viewport {
-  height: clamp(390px, 56vh, 540px);
+  height: auto;
+  flex: 1 0 200px;
+}
+
+.researcher-stage--hero .stage-response-pill {
+  width: 100%;
 }
 
 /* Until the stage is measured, satellites hold nominal slots; they fade in
@@ -277,13 +282,6 @@
     0 0 0 3px color-mix(in srgb, var(--mini-accent) 36%, transparent);
 }
 
-.mini-agent-svg {
-  display: block;
-  width: 88%;
-  height: auto;
-  translate: 0 4%;
-}
-
 /* A hand-off from the supervisor landing on this agent */
 .stage-mini-ripple {
   position: absolute;
@@ -459,12 +457,17 @@
 
 .stage-character-frame {
   position: relative;
-  height: min(calc(100cqh - 40px), 68.7cqw);
-  aspect-ratio: 615 / 1006;
+  height: min(calc(100cqh - 40px), 42cqw * 344 / 236);
+  aspect-ratio: 236 / 344;
+}
+
+.researcher-stage--hero .stage-character-hit {
+  bottom: 50%;
+  translate: -50% 50%;
 }
 
 .researcher-stage--hero .stage-character-frame {
-  height: min(calc(100cqh - 16px), 68.7cqw);
+  height: min(calc(100cqh - 16px), 52cqw * 344 / 236);
 }
 
 /* Once measured, the stage draws the portrait box it lays satellites
@@ -481,9 +484,6 @@
   height: 100%;
 }
 
-/* The coat fade rides on the image itself, not on the fixed frame, so a
-   hop, lean or nod never clips her hair at the frame's top edge, and the
-   eye and antenna overlay can reach past the image when it pulses. */
 .stage-character-img {
   display: block;
   width: 100%;
@@ -492,8 +492,6 @@
   object-position: bottom center;
   user-select: none;
   pointer-events: none;
-  mask-image: linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%);
 }
 
 .stage-eyes-svg {
@@ -506,6 +504,45 @@
   display: block;
 }
 
+.stage-sleeve {
+  transform-origin: 148px 226px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .stage-sleeve {
+    transition: transform 280ms var(--ease-spring);
+  }
+
+  .stage-sleeve[data-pose="wave"] {
+    animation: stage-wave 850ms ease-in-out;
+  }
+
+  .stage-sleeve[data-pose="cheer"] {
+    transform: rotate(-113deg);
+  }
+}
+
+@keyframes stage-wave {
+  22%, 60% { transform: rotate(-112deg); }
+  42%, 78% { transform: rotate(-78deg); }
+}
+
+.stage-antenna-pulse {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .stage-antenna-pulse {
+    animation: stage-antenna-pulse 1.1s ease-out infinite;
+  }
+}
+
+@keyframes stage-antenna-pulse {
+  from { opacity: 0.85; }
+  to { opacity: 0; transform: scale(3); }
+}
 /* The selected member, under the stage so it never covers a satellite */
 .stage-response-pill {
   align-self: center;
@@ -618,32 +655,6 @@
   line-height: 1.5;
 }
 
-/*
- * Portrait tablets (including iPad Pro 12.9" portrait) and phones: fill the
- * viewport cleanly below the hero copy without forcing vertical scroll on iPad.
- */
-@media (max-width: 1023px), ((max-width: 1100px) and (orientation: portrait)) {
-  .researcher-stage--hero .researcher-stage-viewport {
-    height: min(calc(100dvh - var(--nav-height) - 430px), 74vw);
-    min-height: 360px;
-    max-height: 700px;
-    aspect-ratio: auto;
-  }
-
-  .researcher-stage--hero .stage-response-pill {
-    width: 100%;
-  }
-}
-
-@media (max-width: 640px) {
-  .researcher-stage--hero .researcher-stage-viewport {
-    height: auto;
-    min-height: 0;
-    aspect-ratio: 10 / 7;
-    max-height: min(520px, 58svh);
-  }
-}
-
 @media (max-width: 767px) {
   .researcher-stage--live .researcher-stage-viewport {
     height: auto;
@@ -670,11 +681,16 @@
 
 /* Landscape phones: short screens keep the stage within one view. */
 @media (max-height: 500px) and (orientation: landscape) {
+  .researcher-stage--hero {
+    gap: 4px;
+  }
+
   .researcher-stage--hero .researcher-stage-viewport {
-    aspect-ratio: auto;
-    min-height: 0;
-    height: max(200px, calc(100svh - var(--nav-height) - 110px));
-    max-height: none;
+    flex-basis: 128px;
+  }
+
+  .researcher-stage--hero .stage-response-pill {
+    padding-block: 5px;
   }
 
   .researcher-stage--live .researcher-stage-viewport {
@@ -685,30 +701,6 @@
   }
 }
 
-/*
- * Landscape tablets, laptops, desktops, QHD & 4K TVs: the stage fills the
- * available height below the nav and above its info pill without scrolling.
- */
-@media (min-width: 1024px) and (min-aspect-ratio: 1/1) {
-  .researcher-stage--hero .researcher-stage-viewport {
-    width: 100%;
-    height: auto;
-    aspect-ratio: 6 / 5;
-    min-height: 360px;
-    max-height: calc(100dvh - var(--nav-height) - 148px);
-  }
-
-  .researcher-stage--hero .stage-response-pill {
-    width: 100%;
-  }
-}
-
-@media (min-width: 1600px) and (min-aspect-ratio: 1/1) {
-  .researcher-stage--hero .researcher-stage-viewport {
-    max-height: calc(100dvh - var(--nav-height) - 164px);
-  }
-}
-
 @media (min-width: 2200px) {
   .researcher-stage {
     gap: 18px;
@@ -716,10 +708,6 @@
 
   .researcher-stage--live .researcher-stage-viewport {
     height: clamp(500px, 54vh, 720px);
-  }
-
-  .researcher-stage--hero .researcher-stage-viewport {
-    max-height: calc(100dvh - var(--nav-height) - 208px);
   }
 
   .stage-response-pill {
@@ -759,10 +747,6 @@
 
   .researcher-stage--live .researcher-stage-viewport {
     height: clamp(680px, 56vh, 980px);
-  }
-
-  .researcher-stage--hero .researcher-stage-viewport {
-    max-height: calc(100dvh - var(--nav-height) - 290px);
   }
 
   .stage-response-pill {

@@ -1,14 +1,14 @@
 import type { Metadata, Viewport } from "next";
-import { JetBrains_Mono, Oxanium } from "next/font/google";
+import { JetBrains_Mono, Outfit } from "next/font/google";
 import type { ReactNode } from "react";
 import { InteractionFeedback } from "@/components/InteractionFeedback";
 import { SiteNav } from "@/components/SiteNav";
 import "./globals.css";
 
 /* Self-hosted at build time: no font request leaves the browser. */
-const display = Oxanium({
+const display = Outfit({
   subsets: ["latin"],
-  variable: "--font-oxanium",
+  variable: "--font-outfit",
   display: "swap",
 });
 const mono = JetBrains_Mono({

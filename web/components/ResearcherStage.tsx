@@ -4,6 +4,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -32,8 +33,9 @@ import type { AgentPanel, RunSnapshot } from "@/lib/types";
 import { activityText, footerStat } from "./AgentCard";
 import { Button } from "./Button";
 import {
+  AgentEyes,
   MiniAgentAvatar,
-  SATELLITE_CODE,
+  portraitFor,
   type MiniMood,
 } from "./MiniAgentAvatar";
 import { Collapse, disclosureProps } from "./Collapse";
@@ -80,28 +82,6 @@ interface TetherSignal {
   role: string;
 }
 
-/** Harmonious non-green pastel role accents. */
-const ROLE_ACCENTS: Record<string, string> = {
-  supervisor: "#5b72b0",
-  generation: "#6782c9",
-  reflection: "#947cc9",
-  ranking: "#d4976c",
-  proximity: "#6a9bc4",
-  evolution: "#c77c96",
-  meta_review: "#8278b8",
-  search: "#7693bd",
-  tool: "#8a8ea8",
-};
-
-function accentFor(role: string): string {
-  return ROLE_ACCENTS[role] ?? "#3357b3";
-}
-
-function codeFor(role: string): string {
-  if (role === "supervisor") return "00";
-  return SATELLITE_CODE[role] ?? "";
-}
-
 function randomBetween(minMs: number, maxMs: number): number {
   return Math.round(minMs + Math.random() * (maxMs - minMs));
 }
@@ -119,10 +99,11 @@ function shortSpeech(text: string, max = 38): string {
 function buildShowcaseMembers(): StageMember[] {
   return ROLE_ORDER.map((role) => {
     const meta = ROLES[role];
+    const { code, accent } = portraitFor(role);
     return {
       role,
       label: meta?.label ?? role,
-      code: codeFor(role),
+      code,
       description: meta?.description ?? "Research specialist",
       state: null,
       activity: meta?.description ?? "Research specialist",
@@ -131,7 +112,7 @@ function buildShowcaseMembers(): StageMember[] {
       linkedTaskId: null,
       linkedStrategy: null,
       detailHref: null,
-      accentHex: accentFor(role),
+      accentHex: accent,
     };
   });
 }
@@ -152,6 +133,7 @@ function buildSnapshotMembers(snapshot: RunSnapshot): StageMember[] {
 
   return ordered.map((panel) => {
     const meta = ROLES[panel.role];
+    const { code, accent } = portraitFor(panel.role);
     const linkedTask = panel.current ?? panel.last_finished;
     const previewTask = panel.current?.reasoning_preview
       ? panel.current
@@ -161,7 +143,7 @@ function buildSnapshotMembers(snapshot: RunSnapshot): StageMember[] {
     return {
       role: panel.role,
       label: roleLabel(panel.role),
-      code: codeFor(panel.role),
+      code,
       description: meta?.description ?? "",
       state: panel.state,
       activity: activityText(panel),
@@ -172,7 +154,7 @@ function buildSnapshotMembers(snapshot: RunSnapshot): StageMember[] {
       detailHref: linkedTask
         ? `/runs/${encodeURIComponent(snapshot.run.id)}/tasks/${encodeURIComponent(linkedTask.id)}/reasoning`
         : null,
-      accentHex: accentFor(panel.role),
+      accentHex: accent,
     };
   });
 }
@@ -227,10 +209,10 @@ const THINKING_DRAWER_ID = "stage-thinking-drawer";
 
 export const MAX_SATELLITES = 8;
 
-const PORTRAIT_ASPECT = 615 / 1006;
-/** Static WebP renders of the portrait, served as they are. */
-const PORTRAIT_SRC_SET = [240, 320, 480, 615]
-  .map((width) => `/images/supervisor-00-${width}.webp ${width}w`)
+const PORTRAIT_ASPECT = 236 / 344;
+const EYE_LINE = 148 / 344;
+const PORTRAIT_SRC_SET = [240, 320, 480, 615, 820]
+  .map((width) => `/images/crew/stella-${width}.webp ${width}w`)
   .join(", ");
 /** The portrait's rendered width per stage (its height times the aspect). */
 const PORTRAIT_SIZES: Record<StageMode, string> = {
@@ -264,14 +246,15 @@ export function stageGeometry(
   mode: StageMode,
 ): StageGeometry {
   const top = mode === "live" ? 40 : 16;
-  const portraitHeight = Math.max(0, Math.min(height - top, width * 0.687));
+  const maxWidth = width * (mode === "hero" ? 0.52 : 0.42);
+  const portraitHeight = Math.max(0, Math.min(height - top, maxWidth / PORTRAIT_ASPECT));
   const portraitWidth = portraitHeight * PORTRAIT_ASPECT;
   return {
     width,
     height,
     portrait: {
       left: (width - portraitWidth) / 2,
-      top: height - portraitHeight,
+      top: mode === "hero" ? (height - portraitHeight) / 2 : height - portraitHeight,
       width: portraitWidth,
       height: portraitHeight,
     },
@@ -380,6 +363,7 @@ function placeSide(
   gap: number,
   stageHeight: number,
   reach: { min: number; max: number; ideal: number },
+  spread: boolean,
 ): SideSlot[] {
   const middle = stageHeight / 2;
   const regionHeight = stageHeight - 2 * STAGE_EDGE;
@@ -417,7 +401,7 @@ function placeSide(
 
   const spare =
     rows > 1 ? (regionHeight - rows * size.height) / (rows - 1) : 0;
-  const step = size.height + Math.min(spare, Math.max(gap, size.height * 0.28));
+  const step = size.height + (spread ? spare * 0.8 : Math.min(spare, Math.max(gap, size.height * 0.28)));
   const bow = rows >= 3 ? size.width * 0.4 : 0;
   return Array.from({ length: rows }, (_, row) => ({
     reach: clamp(
@@ -452,11 +436,13 @@ export function layoutStage(
   );
   const sideWidth = Math.min(columnLeft, width - columnRight);
   const regionHeight = height - 2 * STAGE_EDGE;
-  const unit = clamp(height / 520, 1, 3.4);
+  const hero = memory === null;
+  const unit = clamp(height / (hero ? 420 : 520), 1, 3.4);
 
   let density = width >= 620 ? 0 : width >= 460 ? 1 : 2;
   for (;;) {
-    const full = satelliteSize(density, unit, 1);
+    const scale = hero && density === 2 ? clamp((sideWidth - 16) / 50, 1, 1.7) : 1;
+    const full = satelliteSize(density, unit, scale);
     const clearance = Math.max(12, Math.round(full.width * 0.16));
     const gap = Math.max(8, Math.round(full.height * 0.12));
     const fit = fitSatellites(
@@ -474,19 +460,19 @@ export function layoutStage(
     const size =
       fit.shrink >= 1
         ? full
-        : satelliteSize(density, unit, Math.max(0.4, fit.shrink) * 0.98);
+        : satelliteSize(density, unit, scale * Math.max(0.4, fit.shrink) * 0.98);
     const reach = {
       min: clearance + size.width / 2,
       max: sideWidth - STAGE_EDGE - size.width / 2,
       ideal: 0,
     };
     reach.ideal = clamp(
-      Math.min(0.34 * width - (columnRight - columnLeft) / 2, 0.6 * height),
+      hero ? sideWidth * 0.6 : Math.min(0.34 * width - (columnRight - columnLeft) / 2, 0.6 * height),
       reach.min,
       reach.max,
     );
     const sides = perSide.map((rows) =>
-      placeSide(rows, fit.twoColumns, size, gap, height, reach),
+      placeSide(rows, fit.twoColumns, size, gap, height, reach, hero),
     );
     const slots: StagePoint[] = [];
     for (let index = 0; index < total; index += 1) {
@@ -507,7 +493,7 @@ export function layoutStage(
       memory,
       origin: {
         x: portrait.left + portrait.width / 2,
-        y: portrait.top + portrait.height * 0.4,
+        y: portrait.top + portrait.height * (232 / 344),
       },
       slots,
     };
@@ -680,11 +666,10 @@ function readPlacement(mode: StageMode): string {
 }
 
 function writePlacement(mode: StageMode, placement: Placement): void {
-  const raw = Object.keys(placement).length > 0 ? JSON.stringify(placement) : "";
+  const raw = JSON.stringify(placement);
   placementFallback[mode] = raw;
   try {
-    if (raw) localStorage.setItem(PLACEMENT_KEY[mode], raw);
-    else localStorage.removeItem(PLACEMENT_KEY[mode]);
+    localStorage.setItem(PLACEMENT_KEY[mode], raw);
   } catch {
     // Storage is unavailable: the placement lasts for this page only.
   }
@@ -905,13 +890,16 @@ function gestureSparkSymbol(kind: MiniGestureKind): string {
   return "!";
 }
 
-/**
- * Isolated, memoized satellite with its own randomized blink timer. It acts
- * out what the run recorded (`received`, `stored`) and what the visitor does
- * to it (hover, click, drag); on the homepage (`autonomous`) it also gestures
- * now and then, which claims no run activity and sends nothing. The button
- * is the satellite's fixed box; only the figure inside it moves.
- */
+// One shared pointer sample per stage. Derive gaze in each agent's local
+// coordinates, including after dragging, without measuring DOM on pointermove.
+function useLocalGaze(cursor: MotionValue<number | null>, center: number) {
+  const target = useTransform(() => {
+    const value = cursor.get();
+    return value === null ? 0 : clamp((value - center) / 170, -1, 1);
+  });
+  return useSpring(target, SPRING_EYE);
+}
+
 const MiniSatellite = memo(function MiniSatellite({
   worker,
   index,
@@ -927,10 +915,9 @@ const MiniSatellite = memo(function MiniSatellite({
   received,
   stored,
   autonomous,
-  miniRotateY,
-  miniRotateX,
-  miniEyeX,
-  miniEyeY,
+  cursorX,
+  cursorY,
+  medallionLift,
   onSelect,
   onHover,
   onAutonomousGesture,
@@ -956,10 +943,9 @@ const MiniSatellite = memo(function MiniSatellite({
   stored: ActionPulse | null;
   /** Whether the satellite gestures on its own (homepage only). */
   autonomous: boolean;
-  miniRotateY: MotionValue<number>;
-  miniRotateX: MotionValue<number>;
-  miniEyeX: MotionValue<number>;
-  miniEyeY: MotionValue<number>;
+  cursorX: MotionValue<number | null>;
+  cursorY: MotionValue<number | null>;
+  medallionLift: number;
   onSelect: (role: string) => void;
   onHover: (role: string | null, x?: number, y?: number) => void;
   onAutonomousGesture: (role: string) => void;
@@ -968,7 +954,12 @@ const MiniSatellite = memo(function MiniSatellite({
   /** The drag ended at this centre; `commit` is false when it was cancelled. */
   onDragEnd: (role: string, x: number, y: number, commit: boolean) => void;
 }) {
-  const [blinking, setBlinking] = useState(false);
+  const gazeX = useLocalGaze(cursorX, x);
+  const gazeY = useLocalGaze(cursorY, y - medallionLift);
+  const miniRotateY = useTransform(gazeX, [-1, 1], [-14, 14]);
+  const miniRotateX = useTransform(gazeY, [-1, 1], [9, -9]);
+  const miniEyeX = useTransform(gazeX, [-1, 1], [-3.6, 3.6]);
+  const miniEyeY = useTransform(gazeY, [-1, 1], [-2, 2]);
   const [gesture, setGesture] = useState<MiniGestureState | null>(null);
   const seqRef = useRef(0);
   const dragRef = useRef<{
@@ -984,79 +975,29 @@ const MiniSatellite = memo(function MiniSatellite({
   /** Set when a press ended a drag, so the click it also fires is ignored. */
   const draggedRef = useRef(false);
 
+  // Keep only the pending timers, even on long-running pages. A click
+  // supersedes the last gesture and starts its own hold interval.
   useEffect(() => {
-    const reducedMotion =
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reducedMotion) return;
-
-    let cancelled = false;
-    const timers: number[] = [];
-
-    const scheduleBlink = (initialExtra = 0) => {
-      const t = window.setTimeout(() => {
-        if (cancelled) return;
-        if (!document.hidden) {
-          setBlinking(true);
-          const tOpen = window.setTimeout(() => {
-            if (cancelled) return;
-            setBlinking(false);
-            scheduleBlink();
-          }, randomBetween(115, 160));
-          timers.push(tOpen);
-        } else {
-          scheduleBlink();
-        }
-      }, initialExtra + randomBetween(2000, 5800));
-      timers.push(t);
-    };
-
-    scheduleBlink(650 + index * 240);
-
-    return () => {
-      cancelled = true;
-      for (const id of timers) window.clearTimeout(id);
-    };
-  }, [index]);
+    if (!gesture) return;
+    const id = window.setTimeout(() => setGesture(null), 860);
+    return () => window.clearTimeout(id);
+  }, [gesture]);
 
   useEffect(() => {
-    if (!autonomous) return;
-    const reducedMotion =
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reducedMotion) return;
-
-    let cancelled = false;
-    const timers: number[] = [];
-
-    const scheduleGesture = (initialExtra = 0) => {
-      const t = window.setTimeout(() => {
-        if (cancelled) return;
+    if (!autonomous || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let timer: number;
+    const schedule = (delay = 0) => {
+      timer = window.setTimeout(() => {
         if (!document.hidden) {
-          seqRef.current += 1;
-          const seq = seqRef.current;
-          setGesture({ kind: pickRandom(MINI_GESTURES), seq });
+          const next = { kind: pickRandom(MINI_GESTURES), seq: ++seqRef.current };
+          setGesture((current) => current ?? next);
           onAutonomousGesture(worker.role);
-          const tClear = window.setTimeout(() => {
-            if (!cancelled) {
-              setGesture((cur) => (cur?.seq === seq ? null : cur));
-            }
-          }, 860);
-          timers.push(tClear);
         }
-        scheduleGesture();
-      }, initialExtra + randomBetween(3200, 7600));
-      timers.push(t);
+        schedule();
+      }, delay + randomBetween(3200, 7600));
     };
-
-    scheduleGesture(1100 + index * 320);
-
-    return () => {
-      cancelled = true;
-      for (const id of timers) window.clearTimeout(id);
-    };
+    schedule(1100 + index * 320);
+    return () => window.clearTimeout(timer);
   }, [autonomous, index, onAutonomousGesture, worker.role]);
 
   const handleClick = () => {
@@ -1064,12 +1005,8 @@ const MiniSatellite = memo(function MiniSatellite({
       draggedRef.current = false;
       return;
     }
-    seqRef.current += 1;
-    const seq = seqRef.current;
-    setGesture({ kind: Math.random() < 0.5 ? "hop" : "wave", seq });
-    window.setTimeout(() => {
-      setGesture((cur) => (cur?.seq === seq ? null : cur));
-    }, 860);
+    const seq = ++seqRef.current;
+    setGesture({ kind: MINI_GESTURES[(seq - 1) % MINI_GESTURES.length]!, seq });
     onSelect(worker.role);
   };
 
@@ -1139,12 +1076,12 @@ const MiniSatellite = memo(function MiniSatellite({
   const activeGesture = isDragging ? null : (gesture ?? eventGesture);
 
   const mood: MiniMood =
-    activeGesture?.kind === "hop" || isHovered
+    activeGesture?.kind === "hop"
       ? "happy"
-      : activeGesture !== null || isSelected || isThinking
+      : activeGesture !== null || isHovered || isSelected || isThinking
         ? "excited"
         : "idle";
-  const isWaving = isHovered || gesture?.kind === "wave";
+  const isWaving = !isDragging && (isHovered || gesture?.kind === "wave");
 
   return (
     <m.button
@@ -1232,9 +1169,7 @@ const MiniSatellite = memo(function MiniSatellite({
           <span className="stage-mini-medallion">
             <MiniAgentAvatar
               role={worker.role}
-              accentHex={worker.accentHex}
               thinking={isThinking}
-              blinking={blinking}
               mood={mood}
               waving={isWaving}
               gazeX={miniEyeX}
@@ -1372,10 +1307,8 @@ const StageOrbit = memo(function StageOrbit({
   signals,
   receivedByRole,
   storedByRole,
-  miniRotateY,
-  miniRotateX,
-  miniEyeX,
-  miniEyeY,
+  cursorX,
+  cursorY,
   onSelect,
   onHover,
   onAutonomousGesture,
@@ -1392,10 +1325,8 @@ const StageOrbit = memo(function StageOrbit({
   signals: readonly TetherSignal[];
   receivedByRole: Readonly<Record<string, ActionPulse>>;
   storedByRole: Readonly<Record<string, ActionPulse>>;
-  miniRotateY: MotionValue<number>;
-  miniRotateX: MotionValue<number>;
-  miniEyeX: MotionValue<number>;
-  miniEyeY: MotionValue<number>;
+  cursorX: MotionValue<number | null>;
+  cursorY: MotionValue<number | null>;
   onSelect: (role: string) => void;
   onHover: (role: string | null, x?: number, y?: number) => void;
   onAutonomousGesture: (role: string) => void;
@@ -1468,7 +1399,7 @@ const StageOrbit = memo(function StageOrbit({
               y1={layout.origin.y}
               x2={to.x}
               y2={to.y - medallionLift}
-              stroke={accentFor(signal.role)}
+              stroke={portraitFor(signal.role).accent}
               initial={{ pathLength: 0.16, pathOffset: 0, opacity: 0 }}
               animate={{ pathOffset: 0.84, opacity: [0, 1, 1, 0.3] }}
               transition={{
@@ -1509,10 +1440,9 @@ const StageOrbit = memo(function StageOrbit({
               received={receivedByRole[worker.role] ?? null}
               stored={storedByRole[worker.role] ?? null}
               autonomous={autonomous}
-              miniRotateY={miniRotateY}
-              miniRotateX={miniRotateX}
-              miniEyeX={miniEyeX}
-              miniEyeY={miniEyeY}
+              cursorX={cursorX}
+              cursorY={cursorY}
+              medallionLift={medallionLift}
               onSelect={onSelect}
               onHover={onHover}
               onAutonomousGesture={onAutonomousGesture}
@@ -1579,7 +1509,6 @@ export function ResearcherStage({
 
   const [selectedRole, setSelectedRole] = useState<string>("supervisor");
   const [hoveredRole, setHoveredRole] = useState<string | null>(null);
-  const [leadBlinking, setLeadBlinking] = useState(false);
   const [leadGesture, setLeadGesture] = useState<LeadGestureState | null>(null);
   // Observed run events being acted out; each entry lives for one animation.
   const [signals, setSignals] = useState<TetherSignal[]>([]);
@@ -1603,6 +1532,9 @@ export function ResearcherStage({
   const prevAgentsRef = useRef<readonly AgentPanel[] | null>(null);
   const cachedRectsRef = useRef<{
     eyeOriginX: number;
+    stageLeft: number;
+    stageTop: number;
+    scale: number;
     eyeOriginY: number;
     stageCx: number;
     stageCy: number;
@@ -1644,7 +1576,6 @@ export function ResearcherStage({
     });
     return byRole;
   }, [workers, placement, layout]);
-  const hasMoved = workers.some((worker) => placement[worker.role]);
   const stageRef = useRef({ layout, positions });
   useEffect(() => {
     stageRef.current = { layout, positions };
@@ -1671,20 +1602,16 @@ export function ResearcherStage({
   const characterRotateX = useTransform(smoothGazeY, [-1, 1], [7, -7]);
   const characterRotateZ = useTransform(smoothX, [-1, 1], [-2.5, 2.5]);
 
-  const miniRotateY = useTransform(smoothGazeX, [-1, 1], [-14, 14]);
-  const miniRotateX = useTransform(smoothGazeY, [-1, 1], [9, -9]);
-
-  const leadEyeX = useTransform(smoothGazeX, [-1, 1], [-9.2, 9.2]);
-  const leadEyeY = useTransform(smoothGazeY, [-1, 1], [-3.4, 4.4]);
-
-  const miniEyeX = useTransform(smoothGazeX, [-1, 1], [-3.1, 3.1]);
-  const miniEyeY = useTransform(smoothGazeY, [-1, 1], [-1.7, 2.0]);
+  const cursorX = useMotionValue<number | null>(null);
+  const cursorY = useMotionValue<number | null>(null);
+  const leadEyeX = useTransform(smoothGazeX, [-1, 1], [-4, 4]);
+  const leadEyeY = useTransform(smoothGazeY, [-1, 1], [-2.4, 2.4]);
 
   /** Turns the supervisor toward a point on stage, `strength` of the way. */
   const glanceAt = useCallback(
     (x: number, y: number, strength: number) => {
       const { layout: stage } = stageRef.current;
-      const eyeLine = stage.portrait.top + stage.portrait.height * 0.2;
+      const eyeLine = stage.portrait.top + stage.portrait.height * EYE_LINE;
       const gx = (x < stage.origin.x ? -1 : 1) * strength;
       const gy = clamp(
         (y - eyeLine) / (stage.height * 0.34),
@@ -1821,8 +1748,11 @@ export function ResearcherStage({
       const sRect = stage.getBoundingClientRect();
       if (fRect.width === 0 || sRect.width === 0) return;
       cachedRectsRef.current = {
-        eyeOriginX: fRect.left + fRect.width * 0.501,
-        eyeOriginY: fRect.top + fRect.height * 0.202,
+        stageLeft: sRect.left,
+        stageTop: sRect.top,
+        scale: stage.offsetWidth / sRect.width,
+        eyeOriginX: fRect.left + fRect.width / 2,
+        eyeOriginY: fRect.top + fRect.height * EYE_LINE,
         stageCx: sRect.left + sRect.width * 0.5,
         stageCy: sRect.top + sRect.height * 0.5,
         stageHalfW: Math.max(sRect.width * 0.65, 220),
@@ -1847,6 +1777,8 @@ export function ResearcherStage({
       }
       if (!cached) return;
 
+      cursorX.set((e.clientX - cached.stageLeft) * cached.scale);
+      cursorY.set((e.clientY - cached.stageTop) * cached.scale);
       const dx = e.clientX - cached.eyeOriginX;
       const dy = e.clientY - cached.eyeOriginY;
       const dist = Math.hypot(dx, dy);
@@ -1862,6 +1794,8 @@ export function ResearcherStage({
     };
 
     const onWindowBlur = () => {
+      cursorX.set(null);
+      cursorY.set(null);
       gazeNormX.set(0);
       gazeNormY.set(0);
       pointerX.set(0);
@@ -1881,102 +1815,26 @@ export function ResearcherStage({
       window.removeEventListener("resize", refreshRects);
       window.removeEventListener("blur", onWindowBlur);
     };
-  }, [gazeNormX, gazeNormY, pointerX, pointerY]);
+  }, [cursorX, cursorY, gazeNormX, gazeNormY, pointerX, pointerY]);
 
-  // Randomized organic blinking & occasional double-blink for Supervisor (00)
   useEffect(() => {
-    const reducedMotion =
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reducedMotion) return;
-
-    let cancelled = false;
-    const timers: number[] = [];
-
-    const scheduleBlink = (initialExtra = 0) => {
-      const delay = initialExtra + randomBetween(1800, 4900);
-      const t = window.setTimeout(() => {
-        if (cancelled) return;
-        if (document.hidden) {
-          scheduleBlink();
-          return;
-        }
-        setLeadBlinking(true);
-        const dur = randomBetween(115, 160);
-        const tOpen = window.setTimeout(() => {
-          if (cancelled) return;
-          setLeadBlinking(false);
-          if (Math.random() < 0.24) {
-            const t2 = window.setTimeout(() => {
-              if (cancelled) return;
-              setLeadBlinking(true);
-              const t2Open = window.setTimeout(() => {
-                if (cancelled) return;
-                setLeadBlinking(false);
-                scheduleBlink();
-              }, 115);
-              timers.push(t2Open);
-            }, 130);
-            timers.push(t2);
-          } else {
-            scheduleBlink();
-          }
-        }, dur);
-        timers.push(tOpen);
-      }, delay);
-      timers.push(t);
-    };
-
-    scheduleBlink(700);
-    return () => {
-      cancelled = true;
-      for (const id of timers) window.clearTimeout(id);
-    };
-  }, []);
-
-  // Homepage only: the supervisor gestures now and then and looks around the
-  // team. None of it claims run activity or draws a message.
-  useEffect(() => {
-    if (mode !== "hero") return;
-    const reducedMotion =
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reducedMotion) return;
-
-    let cancelled = false;
-    const timers: number[] = [];
-
-    const scheduleGesture = (initialExtra = 0) => {
-      const t = window.setTimeout(() => {
-        if (cancelled) return;
-        if (!document.hidden) {
-          gestureSeqRef.current += 1;
-          const seq = gestureSeqRef.current;
+    if (mode !== "hero" || isLive || reduceMotion) return;
+    let timer: number;
+    const schedule = (delay = 0) => {
+      timer = window.setTimeout(() => {
+        if (!document.hidden && Date.now() - lastPointerMoveRef.current > 2200) {
+          const seq = ++gestureSeqRef.current;
           setLeadGesture({ kind: pickRandom(LEAD_GESTURES), seq });
-          if (Date.now() - lastPointerMoveRef.current > 2200) {
-            gazeNormX.set((Math.random() - 0.5) * 1.4);
-            gazeNormY.set((Math.random() - 0.5) * 0.65);
-          }
-          const tClear = window.setTimeout(() => {
-            if (!cancelled) {
-              setLeadGesture((cur) => (cur?.seq === seq ? null : cur));
-            }
-          }, 920);
-          timers.push(tClear);
+          gazeNormX.set((Math.random() - 0.5) * 1.4);
+          gazeNormY.set((Math.random() - 0.5) * 0.65);
+          later(920, () => setLeadGesture((cur) => cur?.seq === seq ? null : cur));
         }
-        scheduleGesture();
-      }, initialExtra + randomBetween(3200, 6800));
-      timers.push(t);
+        schedule();
+      }, delay + randomBetween(3200, 6800));
     };
-
-    scheduleGesture(1100);
-    return () => {
-      cancelled = true;
-      for (const id of timers) window.clearTimeout(id);
-    };
-  }, [gazeNormX, gazeNormY, mode]);
+    schedule(1100);
+    return () => window.clearTimeout(timer);
+  }, [gazeNormX, gazeNormY, isLive, later, mode, reduceMotion]);
 
   // A homepage satellite's own gesture draws the supervisor's glance.
   const handleSatelliteAutonomousGesture = useCallback(
@@ -2052,13 +1910,10 @@ export function ResearcherStage({
     [mode],
   );
 
-  const resetLayout = useCallback(() => {
-    writePlacement(mode, NO_PLACEMENT);
-  }, [mode]);
+  const sleeveClip = useId();
 
   const leadHovered = hoveredRole === "supervisor";
   const leadHappyEyes = leadGesture?.kind === "cheer";
-  const leadEyesClosed = leadBlinking || leadHappyEyes;
   const leadAntennaActive =
     leadHovered ||
     leadGesture?.kind === "eureka" ||
@@ -2135,14 +1990,12 @@ export function ResearcherStage({
               selectedRole={selectedRole}
               hoveredRole={hoveredRole}
               isLive={isLive}
-              autonomous={mode === "hero"}
+              autonomous={mode === "hero" && !isLive}
               signals={signals}
               receivedByRole={receivedByRole}
               storedByRole={storedByRole}
-              miniRotateY={miniRotateY}
-              miniRotateX={miniRotateX}
-              miniEyeX={miniEyeX}
-              miniEyeY={miniEyeY}
+              cursorX={cursorX}
+              cursorY={cursorY}
               onSelect={selectRole}
               onHover={handleSatelliteHover}
               onAutonomousGesture={handleSatelliteAutonomousGesture}
@@ -2154,6 +2007,7 @@ export function ResearcherStage({
               type="button"
               className="stage-character-hit"
               aria-label="Focus Supervisor"
+              aria-pressed={activeMember.role === "supervisor"}
               onMouseEnter={() => setHoveredRole("supervisor")}
               onMouseLeave={() =>
                 setHoveredRole((cur) => (cur === "supervisor" ? null : cur))
@@ -2195,16 +2049,14 @@ export function ResearcherStage({
                           }
                     }
                   >
-                    {/* Pre-sized static WebPs: no optimizer round trip on
-                        first paint, and the browser picks the width. */}
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       className="stage-character-img"
-                      src="/images/supervisor-00-480.webp"
+                      src="/images/crew/stella-480.webp"
                       srcSet={PORTRAIT_SRC_SET}
                       sizes={PORTRAIT_SIZES[mode]}
-                      width={615}
-                      height={1006}
+                      width={236}
+                      height={344}
                       alt="URUKAI Principal Researcher"
                       loading="eager"
                       fetchPriority={mode === "hero" ? "high" : "auto"}
@@ -2212,93 +2064,46 @@ export function ResearcherStage({
                     />
                     <svg
                       className="stage-eyes-svg"
-                      viewBox="0 0 615 1006"
+                      viewBox="0 0 236 344"
                       aria-hidden="true"
                     >
+                      {/* Clip each mirrored sleeve against the collar and jacket
+                          in portrait coordinates, leaving the hair behind it. */}
                       <defs>
-                        <clipPath id="lead-eye-clip-l">
-                          <path d="M235 203 Q261 192 284 205 L284 226 L235 226 Z" />
-                        </clipPath>
-                        <clipPath id="lead-eye-clip-r">
-                          <path d="M332 205 Q355 192 382 203 L382 226 L332 226 Z" />
+                        <clipPath id={sleeveClip}>
+                          <path d="M118 0H236V344H118V296H152V251Q159 231 149 212C168 205 158 192 118 192Z" />
                         </clipPath>
                       </defs>
-
-                      {!leadEyesClosed && (
-                        <>
-                          <g clipPath="url(#lead-eye-clip-l)">
-                            <m.g style={{ x: leadEyeX, y: leadEyeY }}>
-                              <ellipse
-                                cx={261}
-                                cy={203}
-                                rx={10.2}
-                                ry={10.2}
-                                fill="#131d36"
-                              />
-                              <circle
-                                cx={257.6}
-                                cy={199.6}
-                                r={2.4}
-                                fill="#ffffff"
-                              />
-                            </m.g>
+                      {[1, -1].map((side) => (
+                        <g key={side} transform={side === 1 ? undefined : "translate(236 0) scale(-1 1)"}>
+                          <g clipPath={`url(#${sleeveClip})`}>
+                            <image
+                              className="stage-sleeve"
+                              data-pose={leadHappyEyes ? "cheer" : side === 1 && leadHovered ? "wave" : undefined}
+                              href="/images/crew/glove.webp"
+                              x={128} y={210} width={56} height={100}
+                            />
                           </g>
-                          <g clipPath="url(#lead-eye-clip-r)">
-                            <m.g style={{ x: leadEyeX, y: leadEyeY }}>
-                              <ellipse
-                                cx={355}
-                                cy={203}
-                                rx={10.2}
-                                ry={10.2}
-                                fill="#131d36"
-                              />
-                              <circle
-                                cx={351.6}
-                                cy={199.6}
-                                r={2.4}
-                                fill="#ffffff"
-                              />
-                            </m.g>
-                          </g>
-                        </>
-                      )}
-
-                      {leadAntennaActive && (
-                        <g>
-                          <m.circle
-                            cx={207}
-                            cy={16}
-                            r={8}
-                            fill="none"
-                            stroke="#3357b3"
-                            strokeWidth="3.5"
-                            initial={{ r: 7, opacity: 0.85 }}
-                            animate={{ r: [7, 26], opacity: [0.85, 0] }}
-                            transition={{
-                              duration: 1.1,
-                              repeat: Infinity,
-                              ease: "easeOut",
-                            }}
-                          />
-                          <m.circle
-                            cx={414}
-                            cy={16}
-                            r={8}
-                            fill="none"
-                            stroke="#3357b3"
-                            strokeWidth="3.5"
-                            initial={{ r: 7, opacity: 0.85 }}
-                            animate={{ r: [7, 26], opacity: [0.85, 0] }}
-                            transition={{
-                              duration: 1.1,
-                              repeat: Infinity,
-                              ease: "easeOut",
-                              delay: 0.18,
-                            }}
-                          />
                         </g>
+                      ))}
+                      <AgentEyes
+                        role="supervisor"
+                        mood={leadHappyEyes ? "happy" : leadGesture?.kind === "curious" ? "curious" : "idle"}
+                        gazeX={leadEyeX}
+                        gazeY={leadEyeY}
+                      />
+                      {leadAntennaActive && (
+                        <circle
+                          className="stage-antenna-pulse"
+                          cx={206}
+                          cy={54}
+                          r={7}
+                          fill="none"
+                          stroke="#6d83c9"
+                          strokeWidth={1.5}
+                          vectorEffect="non-scaling-stroke"
+                        />
                       )}
-
                       {leadGesture?.kind === "eureka" && (
                         <m.g
                           key={`eureka-${leadGesture.seq}`}
@@ -2309,21 +2114,23 @@ export function ResearcherStage({
                             y: -8,
                           }}
                           transition={{ duration: 0.85, ease: "easeOut" }}
-                          style={{ transformOrigin: "308px 34px" }}
+                          style={{ transformOrigin: "178px 30px" }}
                         >
                           <path
-                            d="M308 4 L314 22 L332 28 L314 34 L308 52 L302 34 L284 28 L302 22 Z"
-                            fill="#3357b3"
+                            d="M178 15Q181 29 190 30Q181 33 178 46Q176 33 166 30Q176 28 178 15Z"
+                            fill="#ffcf67"
+                            stroke="#303049"
+                            strokeWidth={1.5}
                           />
                         </m.g>
                       )}
                       {leadGesture?.kind === "curious" && (
                         <m.text
                           key={`curious-${leadGesture.seq}`}
-                          x={448}
-                          y={88}
-                          fill="#1e3a74"
-                          fontSize="44"
+                          x={170}
+                          y={46}
+                          fill="var(--ink)"
+                          fontSize="26"
                           fontWeight="800"
                           fontFamily="ui-sans-serif, -apple-system, sans-serif"
                           initial={{ opacity: 0, y: 16, rotate: -10 }}
@@ -2340,10 +2147,10 @@ export function ResearcherStage({
                       {leadGesture?.kind === "cheer" && (
                         <m.text
                           key={`cheer-${leadGesture.seq}`}
-                          x={442}
-                          y={82}
-                          fill="#3357b3"
-                          fontSize="42"
+                          x={172}
+                          y={46}
+                          fill="var(--ink)"
+                          fontSize="24"
                           fontWeight="700"
                           fontFamily="ui-sans-serif, -apple-system, sans-serif"
                           initial={{ opacity: 0, y: 16, scale: 0.7 }}
@@ -2382,9 +2189,7 @@ export function ResearcherStage({
                 {activeMember.code && (
                   <span className="stage-role-code">{activeMember.code}</span>
                 )}
-                <span className="stage-response-name">
-                  {activeMember.label}
-                </span>
+                <span className="stage-response-name">{activeMember.label}</span>
                 {isLive && activeMember.state && (
                   <span
                     className={`stage-response-badge${activeMember.state === "thinking" ? " is-thinking" : ""}`}
@@ -2406,23 +2211,16 @@ export function ResearcherStage({
               </p>
             </m.div>
 
-            {(isLive || hasMoved) && (
+            {isLive && (
               <div className="stage-response-actions">
-                {hasMoved && (
-                  <Button variant="outline" size="xs" onClick={resetLayout}>
-                    Reset layout
-                  </Button>
-                )}
-                {isLive && (
-                  <Button
-                    variant={thinkingOpen ? "outline" : "primary"}
-                    size="xs"
-                    {...disclosureProps(THINKING_DRAWER_ID, thinkingOpen)}
-                    onClick={thinkingOpen ? closeThinking : openThinking}
-                  >
-                    {thinkingOpen ? "Hide thinking" : "Thinking"}
-                  </Button>
-                )}
+                <Button
+                  variant={thinkingOpen ? "outline" : "primary"}
+                  size="xs"
+                  {...disclosureProps(THINKING_DRAWER_ID, thinkingOpen)}
+                  onClick={thinkingOpen ? closeThinking : openThinking}
+                >
+                  {thinkingOpen ? "Hide thinking" : "Thinking"}
+                </Button>
               </div>
             )}
           </div>

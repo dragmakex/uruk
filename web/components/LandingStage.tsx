@@ -56,7 +56,12 @@ export function LandingStage() {
   return (
     <div className="landing-stage">
       {run === null ? (
-        <ResearcherStage mode="hero" />
+        <>
+          <p className="landing-greeting">
+            We are the URUKAI team here for your deep research questions! :)
+          </p>
+          <ResearcherStage mode="hero" />
+        </>
       ) : (
         <LiveLandingStage key={run.id} run={run} />
       )}
