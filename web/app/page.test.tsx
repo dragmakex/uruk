@@ -3,12 +3,20 @@ import { describe, expect, it } from "vitest";
 import LandingPage from "./page";
 
 describe("LandingPage", () => {
-  it("introduces the team above the supervisor without duplicating navigation", () => {
-    render(<LandingPage />);
-    const greeting = screen.getByText(/We are the URUKAI team/);
+  it("shows the URUKAI title and responsive captions without a speech bubble", () => {
+    const { container } = render(<LandingPage />);
+    const title = screen.getByRole("heading", { name: "URUKAI", level: 1 });
     const supervisor = screen.getByRole("button", { name: "Focus Supervisor" });
-    expect(greeting).toAppearBefore(supervisor);
+    expect(title).toAppearBefore(supervisor);
+    expect(screen.queryByText(/We are the URUKAI team/)).not.toBeInTheDocument();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(container.querySelector(".landing-greeting")).not.toBeInTheDocument();
+    expect(container.querySelector(".landing-caption-mobile")).toHaveTextContent(
+      "autonomous research team",
+    );
+    expect(container.querySelector(".landing-caption-desktop")).toHaveTextContent(
+      "An autonomous research team for your deepest questions.",
+    );
   });
 
   it("does not explain the browser-cookie ownership model", () => {
