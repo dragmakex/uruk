@@ -87,7 +87,10 @@ fn strategy_statistics<'a>(
         }
     }
     let mut stats = BTreeMap::new();
-    for task in tasks.iter().filter(|t| t.state.is_terminal()) {
+    for task in tasks
+        .iter()
+        .filter(|t| t.state.is_terminal() && t.attempts > 0)
+    {
         let (trials, reward) = stats
             .entry((task.role.as_str(), task.strategy.as_str()))
             .or_insert((0.0, 0.0));
@@ -102,6 +105,30 @@ fn strategy_statistics<'a>(
     stats
 }
 
+fn reserve_checkpoint(
+    proposals: &mut Vec<WorkItem>,
+    eligible: bool,
+    role: Role,
+    strategy: Option<&str>,
+) -> Vec<WorkItem> {
+    if !eligible {
+        return Vec::new();
+    }
+    let Some(index) = proposals.iter().position(|work| {
+        work.role == role
+            && strategy.is_none_or(|expected| work.strategy == expected)
+            && work.priority > 0.0
+    }) else {
+        return Vec::new();
+    };
+    let mut proposal = proposals.remove(index);
+    proposal.priority += 2.0;
+    proposal
+        .rationale
+        .push_str("; required first-opportunity checkpoint");
+    vec![proposal]
+}
+
 fn sample(
     proposals: Vec<WorkItem>,
     tasks: &[Task],
@@ -112,6 +139,46 @@ fn sample(
 ) -> Vec<WorkItem> {
     let (mut tools, proposals): (Vec<_>, Vec<_>) =
         proposals.into_iter().partition(|w| w.role == Role::Tool);
+    let (feedback, mut proposals): (Vec<_>, Vec<_>) = proposals.into_iter().partition(|w| {
+        w.role == Role::MetaReview && w.strategy == "synthesize" && w.priority > 0.0
+    });
+    let has_generation = tasks
+        .iter()
+        .any(|task| task.role == Role::Generation && task.attempts > 0);
+    let has_evolution = tasks
+        .iter()
+        .any(|task| task.role == Role::Evolution && task.attempts > 0);
+    let has_debate = tasks.iter().any(|task| {
+        task.role == Role::Generation && task.strategy == "debate" && task.attempts > 0
+    });
+
+    // Reserve a first producer, the first child, and required feedback ahead
+    // of stochastic repeat work. They use existing bounded slots, not extra
+    // calls. Everything else retains outcome-informed sampling.
+    let mut required = reserve_checkpoint(
+        &mut proposals,
+        !has_generation,
+        Role::Generation,
+        Some("literature"),
+    );
+    if required.is_empty() {
+        required = reserve_checkpoint(&mut proposals, !has_generation, Role::Generation, None);
+    }
+    required.extend(feedback);
+    required.extend(reserve_checkpoint(
+        &mut proposals,
+        !has_evolution,
+        Role::Evolution,
+        None,
+    ));
+    required.extend(reserve_checkpoint(
+        &mut proposals,
+        has_generation && !has_debate,
+        Role::Generation,
+        Some("debate"),
+    ));
+    let required_slots = required.len().min(limit);
+    let sampled_limit = limit.saturating_sub(required_slots);
     let stats = strategy_statistics(tasks, items, reviews);
     let mut masses: BTreeMap<&str, (f64, f64)> = BTreeMap::new();
     let weighted: Vec<_> = proposals
@@ -148,8 +215,9 @@ fn sample(
             (draw, work)
         })
         .collect();
-    draws.sort_by(|a, b| a.0.total_cmp(&b.0));
-    tools.extend(draws.into_iter().take(limit).map(|(_, w)| w));
+    draws.sort_by(|a, b| b.1.priority.total_cmp(&a.1.priority));
+    tools.extend(required.into_iter().take(required_slots));
+    tools.extend(draws.into_iter().take(sampled_limit).map(|(_, w)| w));
     tools
 }
 
@@ -660,4 +728,220 @@ pub(super) async fn select(
 
 fn search_enabled(goal: &Goal) -> bool {
     crate::search::any_connector_enabled(&goal.permissions)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::OffsetDateTime;
+
+    fn task(role: Role, strategy: &str, state: TaskState, attempts: u32) -> Task {
+        Task {
+            id: TaskId::new(),
+            schema_version: SCHEMA_VERSION,
+            run_id: RunId::new(),
+            role,
+            strategy: strategy.into(),
+            goal_id: GoalId::new(),
+            plan_id: PlanId::new(),
+            input_refs: vec![],
+            input_hash: ContentHash::of_str("selection-regression"),
+            prompt_id: None,
+            prompt_hash: None,
+            model: None,
+            provider: None,
+            payload: None,
+            feedback_id: None,
+            depends_on: vec![],
+            priority: 1.0,
+            priority_rationale: "regression".into(),
+            permissions: Permissions::default(),
+            reservation: CostReservation { model_calls: 1 },
+            state,
+            attempts,
+            max_attempts: 3,
+            seed: 7,
+            output_refs: vec![],
+            actual_cost: CostActual {
+                model_calls: attempts,
+                ..CostActual::default()
+            },
+            error: (state == TaskState::Cancelled).then(|| "cancelled before dispatch".to_string()),
+            failure: None,
+            created_at: OffsetDateTime::UNIX_EPOCH,
+            started_at: None,
+            finished_at: None,
+        }
+    }
+
+    #[test]
+    fn required_feedback_is_not_starved_by_weighted_sampling() {
+        let proposal = |role, strategy: &str, priority| {
+            WorkItem::new(role, strategy, vec![], priority, "regression".into())
+        };
+        let work = vec![
+            proposal(Role::Generation, "debate", 1.2),
+            proposal(Role::Reflection, "initial", 3.0),
+            proposal(Role::MetaReview, "synthesize", 3.0),
+            proposal(Role::Ranking, "pairwise", 2.0),
+            proposal(Role::Evolution, "feasibility", 1.0),
+        ];
+
+        let history = {
+            let meta = "synthesize";
+            vec![
+                (Role::Generation, "debate"),
+                (Role::Reflection, "initial"),
+                (Role::Ranking, "pairwise"),
+                (Role::Evolution, "feasibility"),
+            ]
+            .into_iter()
+            .map(|(role, strategy)| task(role, strategy, TaskState::Completed, 1))
+            .chain(std::iter::once(task(
+                Role::MetaReview,
+                meta,
+                TaskState::Cancelled,
+                0,
+            )))
+            .collect::<Vec<_>>()
+        };
+        for seed in 0_u64..32 {
+            let selected = sample(work.clone(), &history, &[], &[], seed, usize::MAX);
+            let feedback = selected
+                .iter()
+                .find(|work| work.role == Role::MetaReview && work.strategy == "synthesize")
+                .unwrap_or_else(|| panic!("feedback was not proposed for seed {seed}"));
+            assert!(
+                selected
+                    .iter()
+                    .filter(|work| work.role != Role::Tool)
+                    .all(|work| work.priority <= feedback.priority),
+                "feedback lost dispatch priority for seed {seed}: {selected:?}"
+            );
+
+            let bounded = sample(work.clone(), &history, &[], &[], seed, 1);
+            assert_eq!(
+                bounded
+                    .iter()
+                    .filter(|work| work.role != Role::Tool)
+                    .count(),
+                1,
+                "required feedback must use, not exceed, the model-work limit"
+            );
+            assert!(
+                bounded
+                    .iter()
+                    .any(|work| { work.role == Role::MetaReview && work.strategy == "synthesize" }),
+                "the required checkpoint must retain the bounded slot for seed {seed}"
+            );
+        }
+    }
+
+    #[test]
+    fn undispatched_cancellation_is_not_an_unsuccessful_trial() {
+        let cancelled = task(Role::Generation, "debate", TaskState::Cancelled, 0);
+        let tasks = [cancelled];
+        let stats = strategy_statistics(&tasks, &[], &[]);
+        assert!(stats.get(&(Role::Generation.as_str(), "debate")).is_none());
+    }
+
+    #[test]
+    fn first_opportunities_precede_repeat_trials_within_the_model_limit() {
+        let history = vec![
+            task(Role::Generation, "literature", TaskState::Completed, 1),
+            task(Role::Generation, "debate", TaskState::Cancelled, 0),
+        ];
+        let work = vec![
+            WorkItem::new(
+                Role::Generation,
+                "literature",
+                vec![],
+                1.0,
+                "repeat exploration".into(),
+            ),
+            WorkItem::new(
+                Role::Generation,
+                "debate",
+                vec![],
+                1.0,
+                "first eligible debate".into(),
+            ),
+        ];
+
+        for seed in 0_u64..32 {
+            let selected = sample(work.clone(), &history, &[], &[], seed, usize::MAX);
+            let debate = selected
+                .iter()
+                .find(|work| work.strategy == "debate")
+                .unwrap();
+            let literature = selected
+                .iter()
+                .find(|work| work.strategy == "literature")
+                .unwrap();
+            assert!(
+                debate.priority > literature.priority,
+                "fresh debate must outrank repeat literature for seed {seed}"
+            );
+
+            let bounded = sample(work.clone(), &history, &[], &[], seed, 1);
+            assert_eq!(bounded.len(), 1);
+            assert_eq!(bounded[0].strategy, "debate");
+        }
+    }
+
+    #[test]
+    fn first_evolution_checkpoint_has_a_bounded_dispatch_slot() {
+        let history = vec![
+            task(Role::Generation, "literature", TaskState::Completed, 1),
+            task(Role::Evolution, "feasibility", TaskState::Cancelled, 0),
+        ];
+        let work = vec![
+            WorkItem::new(
+                Role::Generation,
+                "debate",
+                vec![],
+                1.0,
+                "candidate generation".into(),
+            ),
+            WorkItem::new(
+                Role::Evolution,
+                "feasibility",
+                vec!["item_parent".into()],
+                1.0,
+                "first child".into(),
+            ),
+            WorkItem::new(
+                Role::Evolution,
+                "analogy",
+                vec!["item_parent".into()],
+                1.0,
+                "another child".into(),
+            ),
+        ];
+
+        for seed in 0_u64..32 {
+            let selected = sample(work.clone(), &history, &[], &[], seed, 1);
+            assert_eq!(selected.len(), 1);
+            assert_eq!(selected[0].role, Role::Evolution);
+            assert_eq!(selected[0].strategy, "feasibility");
+        }
+    }
+
+    #[test]
+    fn first_generation_precedes_child_expansion_in_a_bounded_batch() {
+        let history = vec![task(Role::Reflection, "initial", TaskState::Completed, 1)];
+        let proposal = |role, strategy, input_refs| {
+            WorkItem::new(role, strategy, input_refs, 1.0, "foundation".into())
+        };
+        let work = vec![
+            proposal(Role::Evolution, "feasibility", vec!["item_parent".into()]),
+            proposal(Role::Generation, "literature", vec![]),
+        ];
+
+        for seed in 0_u64..32 {
+            let selected = sample(work.clone(), &history, &[], &[], seed, 1);
+            assert_eq!(selected.len(), 1, "the bounded batch cannot grow");
+            assert_eq!(selected[0].strategy, "literature");
+        }
+    }
 }

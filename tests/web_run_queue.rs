@@ -684,11 +684,19 @@ async fn a_start_cut_off_by_the_request_timeout_leaves_no_executable_run_behind(
         WebConfig {
             sse_poll: Duration::from_millis(20),
             reconcile_interval: Duration::from_millis(50),
-            // The start deadline passes while the handler is still working.
             start_timeout: Duration::from_millis(1),
             ..WebConfig::default()
         },
     );
+    // Hold the write lock before the request starts. The starter reaches its
+    // first write while the deadline is live, so this tests request timeout
+    // and abandoned preparation without racing randomly between its commits.
+    let mut write_guard = store.pool().acquire().await.unwrap();
+    sqlx::query("BEGIN IMMEDIATE")
+        .execute(&mut *write_guard)
+        .await
+        .unwrap();
+
     let app = router(state.clone());
     let response = app
         .clone()
@@ -698,7 +706,13 @@ async fn a_start_cut_off_by_the_request_timeout_leaves_no_executable_run_behind(
         ))
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::REQUEST_TIMEOUT);
+    sqlx::query("ROLLBACK")
+        .execute(&mut *write_guard)
+        .await
+        .unwrap();
+    let status = response.status();
+    let body = body_json(response).await;
+    assert_eq!(status, StatusCode::REQUEST_TIMEOUT, "{body}");
 
     state.start_dispatcher();
     // Whatever the timeout cut off, the queue settles: no run is left
