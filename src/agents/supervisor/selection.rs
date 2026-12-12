@@ -463,12 +463,17 @@ pub(super) async fn select(
     }
     let width = limit.min(goal.budget.max_model_calls as usize);
     let slots = candidate_slots(goal, &items, &tasks).min(width);
-    let producing = tasks
+    // Trials have one run-wide identity chain. Row counts cannot allocate it:
+    // cancelled work and changes in producer occupancy leave gaps, and a
+    // different iteration does not make a repeated numeric trial acceptable.
+    let next_trial = tasks
         .iter()
-        .filter(|t| matches!(t.role, Role::Generation | Role::Evolution) && !t.state.is_terminal())
-        .count();
-    let next_trial = tasks.iter().filter(|t| t.role == Role::Generation).count();
-    for trial in 0..slots {
+        .filter(|task| task.role == Role::Generation)
+        .filter_map(|task| task.payload.as_ref()?.get("trial")?.as_u64())
+        .max()
+        .map_or(0, |trial| trial.saturating_add(1));
+    let mut trial = next_trial;
+    for _ in 0..slots {
         if !enabled(Role::Generation) {
             break;
         }
@@ -500,7 +505,8 @@ pub(super) async fn select(
                 "explore independent directions using a paper generation strategy".into(),
             );
             proposal.exploratory = true;
-            proposal.payload = Some(serde_json::json!({"trial":next_trial+producing+trial}));
+            proposal.payload = Some(serde_json::json!({ "trial": trial }));
+            trial = trial.saturating_add(1);
             work.push(proposal);
         }
     }

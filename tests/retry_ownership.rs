@@ -203,6 +203,20 @@ async fn permanent_provider_refusals_are_not_re_proposed() {
     let mut by_work: std::collections::BTreeMap<(String, String, Vec<String>, Option<u64>), u32> =
         Default::default();
     for task in &tasks {
+        match task.state {
+            TaskState::Failed => {
+                assert_eq!(task.failure, Some(FailureKind::Provider), "{task:?}");
+                assert_eq!(task.attempts, 1, "{task:?}");
+                assert_eq!(task.actual_cost.model_calls, 1, "{task:?}");
+            }
+            TaskState::Cancelled => {
+                assert_eq!(task.attempts, 0, "{task:?}");
+                assert_eq!(task.actual_cost.model_calls, 0, "{task:?}");
+                assert_eq!(task.started_at, None, "{task:?}");
+                continue;
+            }
+            _ => panic!("work must fail or be cancelled before dispatch: {task:?}"),
+        }
         *by_work
             .entry((
                 task.role.as_str().to_string(),
@@ -219,10 +233,28 @@ async fn permanent_provider_refusals_are_not_re_proposed() {
         by_work.values().all(|&n| n == 1),
         "each logical work item is attempted exactly once against a refusing provider: {by_work:?} ({summary:?})"
     );
+    let attempts = tasks.iter().map(|task| task.attempts).sum::<u32>();
+    let settled_calls = tasks
+        .iter()
+        .map(|task| task.actual_cost.model_calls)
+        .sum::<u32>();
     assert_eq!(
         f.provider.call_count(),
-        tasks.len() as u32,
-        "one outbound call per logical work item"
+        f.provider.seen_prompts().len() as u32
+    );
+    assert_eq!(f.provider.call_count(), attempts);
+    assert_eq!(f.provider.call_count(), settled_calls);
+    let call_leases: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM budget_ledger WHERE run_id = ? AND kind = 'attempt'",
+    )
+    .bind(f.run_id.as_str())
+    .fetch_one(f.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        call_leases,
+        i64::from(attempts),
+        "undispatched cancellations have no provider call or durable call lease"
     );
 }
 
@@ -235,8 +267,10 @@ async fn output_failures_are_still_re_proposed() {
     // call of the campaign gets the reply its role asks for.
     let first = std::sync::atomic::AtomicBool::new(true);
     let provider = MockProvider::new()
-        .rule_with(anchor::REFLECTION_INITIAL, move |_| {
-            if first.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        .rule_with(anchor::REFLECTION_INITIAL, move |prompt| {
+            if prompt.contains("candidate: a candidate explanation with a stated mechanism")
+                && first.swap(false, std::sync::atomic::Ordering::SeqCst)
+            {
                 "this is not the structured review that was asked for".into()
             } else {
                 review_json("plausible", "fine", false)
@@ -248,11 +282,17 @@ async fn output_failures_are_still_re_proposed() {
         )
         .rule(anchor::META_DELIVERABLE, synthesis_json())
         .default_reply(review_json("plausible", "fine", false));
-    let f = fixture_with(provider, |g| {
+    let mut f = fixture_with(provider, |g| {
         g.question = "assess this candidate".into();
     })
     .await;
     let item = seed_item(&f, "candidate").await;
+    // Exercise this one retry without unrelated campaign work consuming the
+    // dispatch rounds before the second attempt reaches a worker.
+    f.plan.id = PlanId::new();
+    f.plan.revision += 1;
+    f.plan.roles = vec![Role::Reflection.as_str().into()];
+    f.store.insert_plan(&f.plan).await.unwrap();
 
     let summary = Scheduler::new(
         f.store.clone(),
@@ -283,7 +323,10 @@ async fn output_failures_are_still_re_proposed() {
         2,
         "an output miss is re-proposed once: {summary:?}"
     );
-    assert!(same_work.iter().any(|t| t.state == TaskState::Completed));
+    assert!(
+        same_work.iter().any(|t| t.state == TaskState::Completed),
+        "the retry must complete: {same_work:?} / {summary:?}"
+    );
 }
 
 /// A durable stop request that lands while the final meta-review is running

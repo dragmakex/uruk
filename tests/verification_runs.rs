@@ -70,9 +70,15 @@ async fn original_adjusted(
     let experiment = outcome.batch.experiments[0].clone();
     f.store.insert_experiment(&experiment).await.unwrap();
     if supported {
+        let evidence_id = experiment.evidence_ids.first().unwrap_or_else(|| {
+            panic!(
+                "supported fixture must produce a valid original execution and evidence: {:?}",
+                experiment.execution
+            )
+        });
         f.store
             .link_evidence(&EvidenceLink {
-                evidence_id: experiment.evidence_ids[0].clone(),
+                evidence_id: evidence_id.clone(),
                 item_id: item.id.clone(),
                 claim: "computed claim".into(),
                 relation: EvidenceRelation::Supports,
@@ -242,8 +248,13 @@ async fn failed_replay_is_inconclusive_and_cannot_create_supporting_evidence() {
     if !containment_available() {
         return;
     }
-    let (f, _item, original) = original_adjusted("", true, |f, request| {
-        let sentinel = f.dir.path().join("sentinel");
+    // The fixture's normal temporary directory can live under /tmp, which
+    // bubblewrap deliberately masks with a private tmpfs. Keep this external
+    // sentinel on the read-only root bind so the original succeeds and its
+    // removal genuinely changes the replay's outcome.
+    let sentinel_dir = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
+    let sentinel = sentinel_dir.path().join("sentinel");
+    let (f, _item, original) = original_adjusted("", true, |_f, request| {
         std::fs::write(&sentinel, "present").unwrap();
         request.args = vec![
             "-c".into(),
@@ -251,9 +262,9 @@ async fn failed_replay_is_inconclusive_and_cannot_create_supporting_evidence() {
         ];
     })
     .await;
-    tokio::fs::remove_file(f.dir.path().join("sentinel"))
-        .await
-        .unwrap();
+    tokio::fs::remove_file(&sentinel).await.unwrap();
+    assert!(original.execution.as_ref().unwrap().may_support_claims());
+    assert!(!sentinel.exists());
     let outcome = verify(&f, &original.id).await;
     assert_eq!(outcome.state, TaskState::Completed, "{:?}", outcome.error);
     let rerun = &outcome.batch.experiments[0];
