@@ -359,7 +359,12 @@ async fn measured_worker_width_changes_concurrency_not_total_round_work() {
             loop {
                 tokio::select! {
                     result = &mut handle => break result.unwrap().unwrap(),
-                    call = calls.recv() => call.unwrap().release(),
+                    call = calls.recv() => match call {
+                    Some(call) => call.release(),
+                    // The provider closes when the scheduler exits, possibly before
+                    // its join handle is observed ready. Read the terminal result.
+                    None => break handle.await.unwrap().unwrap(),
+                },
                 }
             }
         })
@@ -496,6 +501,11 @@ async fn parallel_inputless_generation_trials_have_distinct_durable_identities()
                 .and_then(|p| p["trial"].as_u64())
                 .is_some()
     }));
+    let trials: std::collections::HashSet<_> = started
+        .iter()
+        .map(|task| task.payload.as_ref().unwrap()["trial"].as_u64().unwrap())
+        .collect();
+    assert_eq!(trials.len(), 4, "each running trial has a unique label");
     let hashes: std::collections::HashSet<_> = started
         .iter()
         .map(|task| task.input_hash.as_str())
@@ -657,7 +667,12 @@ async fn multi_pair_proximity_reserves_its_whole_call_bound_before_dispatch() {
         loop {
             tokio::select! {
                 result = &mut handle => break result.unwrap().unwrap(),
-                call = calls.recv() => call.unwrap().release(),
+                call = calls.recv() => match call {
+                    Some(call) => call.release(),
+                    // The provider closes when the scheduler exits, possibly before
+                    // its join handle is observed ready. Read the terminal result.
+                    None => break handle.await.unwrap().unwrap(),
+                },
             }
         }
     })

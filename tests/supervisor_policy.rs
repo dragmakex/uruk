@@ -110,6 +110,56 @@ async fn generation_is_not_tied_to_dispatch_round_parity() {
 }
 
 #[tokio::test]
+async fn generation_trials_stay_unique_as_producer_occupancy_changes() {
+    let f = fixture(MockProvider::new()).await;
+    let mut admitted = Vec::new();
+    for _ in 0..2 {
+        let work = selected(&f, &[Role::Generation], 4, 0).await;
+        assert_eq!(work.len(), 4);
+        for proposal in &work {
+            let task = queued(&f, proposal);
+            f.store.enqueue_task(&task, None).await.unwrap();
+            admitted.push(task);
+        }
+    }
+
+    // The old allocator counted tasks and current producers separately. Once
+    // most of the second batch settled, that sum reused trials from the first.
+    for task in admitted.iter().take(7) {
+        f.store
+            .complete_task(
+                &task.id,
+                TaskState::Completed,
+                vec![],
+                CostActual::default(),
+                None,
+            )
+            .await
+            .unwrap();
+    }
+    let next = selected(&f, &[Role::Generation], 4, 0).await;
+    assert_eq!(next.len(), 4);
+
+    let existing_trials = f
+        .store
+        .list_tasks(&f.run_id)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|task| task.role == Role::Generation)
+        .map(|task| task.payload.unwrap()["trial"].as_u64().unwrap());
+    let new_trials = next
+        .iter()
+        .map(|work| work.payload.as_ref().unwrap()["trial"].as_u64().unwrap());
+    let unique: std::collections::BTreeSet<_> = existing_trials.chain(new_trials).collect();
+    assert_eq!(
+        unique.len(),
+        admitted.len() + next.len(),
+        "every persisted generation trial owns a globally unique numeric label"
+    );
+}
+
+#[tokio::test]
 async fn in_flight_producers_share_one_budget_aware_candidate_bound() {
     let f = fixture_with(MockProvider::new(), |g| {
         g.budget.max_model_calls = 8;
