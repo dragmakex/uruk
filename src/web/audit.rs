@@ -162,6 +162,14 @@ pub(super) async fn record(
     }
 }
 async fn record_inner(state: AppState, request: Request, next: Next) -> crate::Result<Response> {
+    fn timeout_response() -> Response {
+        (
+            axum::http::StatusCode::REQUEST_TIMEOUT,
+            axum::Json(json!({"ok":false,"error":"request timeout","kind":"timeout"})),
+        )
+            .into_response()
+    }
+
     let request_id = request
         .headers()
         .get("x-request-id")
@@ -184,7 +192,34 @@ async fn record_inner(state: AppState, request: Request, next: Next) -> crate::R
         ..Default::default()
     };
     let request_detail = json!({"method":request.method().as_str(),"url":diagnostics::url(&request.uri().to_string()),"headers":diagnostics::headers(request.headers())});
-    let mut log = RequestLog::begin(state.store().clone(), meta, request_detail, redactor).await?;
+    let deadline =
+        if request.method() == axum::http::Method::POST && request.uri().path() == "/api/runs" {
+            state.config().start_timeout
+        } else {
+            state.config().request_timeout
+        };
+    if deadline.is_zero() {
+        return Ok(timeout_response());
+    }
+    // Logging begins a SQLite write before the route's own timeout layer. A
+    // nested timeout cannot preempt a worker while that write is blocking its
+    // poll, so run the write on its own task and stop it at the command limit.
+    let mut log_start = tokio::spawn(RequestLog::begin(
+        state.store().clone(),
+        meta,
+        request_detail,
+        redactor,
+    ));
+    let mut log = tokio::select! {
+        biased;
+        _ = tokio::time::sleep(deadline) => {
+            log_start.abort();
+            return Ok(timeout_response());
+        }
+        result = &mut log_start => {
+            result.map_err(|error| crate::Error::Io(std::io::Error::other(error.to_string())))??
+        }
+    };
     let capture = Arc::new(Mutex::new(Capture::default()));
     let (parts, body) = request.into_parts();
     let request = Request::from_parts(parts, Tap::body(body, capture.clone(), None));
