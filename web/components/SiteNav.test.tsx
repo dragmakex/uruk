@@ -13,6 +13,7 @@ describe("SiteNav", () => {
     expect(lightMark).toHaveAttribute("alt", "");
     expect(darkMark).toHaveAttribute("src", "/logo-dark.svg");
     expect(darkMark).toHaveAttribute("alt", "");
+    expect(home).not.toHaveTextContent("URUKAI");
     expect(screen.getByRole("link", { name: "Runs" })).toHaveAttribute("href", "/runs");
     expect(screen.getByRole("link", { name: "Library" })).toHaveAttribute("href", "/library");
     expect(screen.getByRole("link", { name: "Start research" })).toHaveAttribute(

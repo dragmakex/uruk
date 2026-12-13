@@ -2349,9 +2349,6 @@ main:has(> .canvas.landing),
     flex-basis: 34px;
   }
 
-  .wordmark-name {
-    display: none;
-  }
 
   .nav-links {
     gap: 6px;
