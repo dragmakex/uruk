@@ -1012,15 +1012,8 @@ const MiniSatellite = memo(function MiniSatellite({
 
   const handlePointerDown = (event: React.PointerEvent<HTMLButtonElement>) => {
     draggedRef.current = false;
-    // Dragging is for a mouse or pen on a fine-pointer device only.
-    if (
-      event.button !== 0 ||
-      event.pointerType === "touch" ||
-      (typeof window.matchMedia === "function" &&
-        window.matchMedia("(pointer: coarse)").matches)
-    ) {
-      return;
-    }
+    // Primary mouse, pen and touch pointers all drag the satellite.
+    if (event.button !== 0 || event.isPrimary === false) return;
     const button = event.currentTarget;
     dragRef.current = {
       pointerId: event.pointerId,
@@ -1089,6 +1082,8 @@ const MiniSatellite = memo(function MiniSatellite({
       className={`stage-mini-agent${isSelected ? " is-selected" : ""}${isThinking ? " is-thinking" : ""}${isDragging ? " is-dragging" : ""}`}
       style={
         {
+          // Touch-action is fixed when the gesture starts, before a drag is known.
+          touchAction: "none",
           "--mini-accent": worker.accentHex,
           "--x": `${x}px`,
           "--y": `${y}px`,
