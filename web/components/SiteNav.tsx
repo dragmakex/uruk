@@ -25,7 +25,6 @@ export function SiteNav() {
             height={34}
             unoptimized
           />
-          <span className="wordmark-name">URUKAI</span>
         </Link>
         <nav className="nav-links" aria-label="Primary">
           <Link href="/runs" className="nav-pill">
