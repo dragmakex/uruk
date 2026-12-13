@@ -184,7 +184,6 @@
   font-family: var(--font-sans);
   cursor: pointer;
   pointer-events: auto;
-  touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
   outline-offset: -2px;

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { snapshotFixture } from "@/lib/fixtures";
@@ -214,6 +214,51 @@ describe("ResearcherStage", () => {
     ).toBeCloseTo(moved, 0);
 
     expect(screen.queryByRole("button", { name: "Reset layout" })).toBeNull();
+  });
+
+  it("reserves touch gestures on satellites for dragging instead of browser panning", () => {
+    render(<ResearcherStage mode="hero" />);
+    const ranking = screen.getByRole("button", { name: "Inspect Ranking" });
+
+    expect(ranking.style.touchAction).toBe("none");
+  });
+
+  it("drags a satellite with touch while keeping tap-to-inspect intact", () => {
+    render(<ResearcherStage mode="hero" />);
+    const ranking = screen.getByRole("button", { name: "Inspect Ranking" });
+    const home = Number.parseFloat(ranking.style.getPropertyValue("--x"));
+    const homeY = Number.parseFloat(ranking.style.getPropertyValue("--y"));
+    const sendTouch = (type: string, clientX: number, clientY: number) => {
+      // jsdom has no PointerEvent constructor. A MouseEvent carries the shared
+      // fields; pointer IDs and type stay intact when fireEvent dispatches it.
+      const event = new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        clientX,
+        clientY,
+        button: 0,
+      });
+      Object.assign(event, { pointerType: "touch", pointerId: 11, isPrimary: true });
+      fireEvent(ranking, event);
+    };
+
+    sendTouch("pointerdown", 200, 200);
+    sendTouch("pointermove", 240, 180);
+    expect(ranking).toHaveClass("is-dragging");
+    sendTouch("pointerup", 240, 180);
+    // Touch release emits a compatibility click, which a drag must consume.
+    fireEvent.click(ranking);
+
+    expect(ranking).toHaveAttribute("aria-pressed", "false");
+    expect(Number.parseFloat(ranking.style.getPropertyValue("--x"))).toBeCloseTo(home + 40, 0);
+    expect(Number.parseFloat(ranking.style.getPropertyValue("--y"))).toBeCloseTo(homeY - 20, 0);
+    expect(localStorage.getItem("uruk-stage-layout-hero")).toContain("ranking");
+
+    sendTouch("pointerdown", 240, 180);
+    sendTouch("pointerup", 240, 180);
+    fireEvent.click(ranking);
+    expect(ranking).toHaveAttribute("aria-pressed", "true");
   });
 
   it("acts out only the hand-offs and commits recorded between snapshots", () => {
