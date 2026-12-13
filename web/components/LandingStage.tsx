@@ -62,7 +62,7 @@ export function LandingStage() {
             autonomous research team
           </span>
           <span className="landing-caption-desktop">
-            An autonomous research team for your deepest questions.
+            An autonomous research team for your deep research goals.
           </span>
         </p>
       </header>

@@ -15,7 +15,7 @@ describe("LandingPage", () => {
       "autonomous research team",
     );
     expect(container.querySelector(".landing-caption-desktop")).toHaveTextContent(
-      "An autonomous research team for your deepest questions.",
+      "An autonomous research team for your deep research goals.",
     );
   });
 
