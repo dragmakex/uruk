@@ -797,47 +797,17 @@ const LEAD_GESTURES: readonly LeadGestureKind[] = [
 const MINI_GESTURES: readonly MiniGestureKind[] = ["hop", "wave", "nod"];
 
 function miniGestureAnimate(
-  gesture: MiniGestureState | null,
   isThinking: boolean,
   isSelected: boolean,
   isHovered: boolean,
   isDragging: boolean,
 ) {
   if (isDragging) return { y: 0, rotate: 0, scale: 1.06 };
-  const baseScale = isHovered ? 1.08 : isSelected ? 1.04 : 1;
-  if (!gesture) {
-    return {
-      y: isHovered ? -4 : isThinking ? -2 : 0,
-      rotate: isHovered ? -3 : 0,
-      scale: baseScale,
-    };
-  }
-  switch (gesture.kind) {
-    case "hop":
-      return {
-        y: [0, -10, 2, -5, 0],
-        rotate: [0, -6, 6, -2, 0],
-        scale: [
-          baseScale,
-          baseScale * 1.08,
-          baseScale * 0.96,
-          baseScale * 1.03,
-          baseScale,
-        ],
-      };
-    case "wave":
-      return {
-        y: [0, -6, -3, -5, 0],
-        rotate: [0, -10, 10, -6, 4, 0],
-        scale: [baseScale, baseScale * 1.05, baseScale * 1.02, baseScale],
-      };
-    case "nod":
-      return {
-        y: [0, 5, -2, 5, 0],
-        rotate: [0, 4, -2, 4, 0],
-        scale: [baseScale, baseScale * 1.04, baseScale],
-      };
-  }
+  return {
+    y: isHovered ? -4 : isThinking ? -2 : 0,
+    rotate: isHovered ? -3 : 0,
+    scale: isHovered ? 1.08 : isSelected ? 1.04 : 1,
+  };
 }
 
 function gestureSparkSymbol(kind: MiniGestureKind): string {
@@ -958,16 +928,20 @@ const MiniSatellite = memo(function MiniSatellite({
     return () => window.clearTimeout(timer);
   }, [autonomous, index, isHovered, isDragging, onAutonomousGesture, worker.role]);
 
-  const handleClick = () => {
-    if (draggedRef.current) {
-      draggedRef.current = false;
-      return;
-    }
+  const inspect = () => {
     if (animate) {
       const seq = ++seqRef.current;
       setGesture({ kind: MINI_GESTURES[(seq - 1) % MINI_GESTURES.length]!, seq });
     }
     onSelect(worker.role);
+  };
+
+  const handleClick = () => {
+    if (draggedRef.current) {
+      draggedRef.current = false;
+      return;
+    }
+    inspect();
   };
 
   const handlePointerDown = (event: React.PointerEvent<HTMLButtonElement>) => {
@@ -1010,7 +984,14 @@ const MiniSatellite = memo(function MiniSatellite({
     if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
-    if (!drag.moved) return;
+    if (!drag.moved) {
+      if (commit && event.pointerType !== "mouse") {
+        inspect();
+        // A compatibility click, when emitted, must not inspect a second time.
+        draggedRef.current = true;
+      }
+      return;
+    }
     draggedRef.current = true;
     onDragEnd(
       worker.role,
@@ -1037,7 +1018,8 @@ const MiniSatellite = memo(function MiniSatellite({
   const isWaving = !isDragging && (isHovered || gesture?.kind === "wave");
 
   return (
-    <m.button
+    <Button
+      unstyled
       type="button"
       className={`stage-mini-agent${isSelected ? " is-selected" : ""}${isThinking ? " is-thinking" : ""}${isDragging ? " is-dragging" : ""}`}
       style={
@@ -1051,45 +1033,38 @@ const MiniSatellite = memo(function MiniSatellite({
       }
       aria-label={`Inspect ${worker.label}`}
       aria-pressed={isSelected}
-      onPointerEnter={(event) => {
+      onPointerEnter={(event: React.PointerEvent<HTMLButtonElement>) => {
         if (event.pointerType !== "touch") onHover(worker.role, x, y);
       }}
       onPointerLeave={() => onHover(null)}
-      onFocus={(event) => {
+      onFocus={(event: React.FocusEvent<HTMLButtonElement>) => {
         if (event.currentTarget.matches(":focus-visible")) onHover(worker.role, x, y);
       }}
       onBlur={() => onHover(null)}
       onClick={handleClick}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
-      onPointerUp={(event) => endDrag(event, true)}
-      onPointerCancel={(event) => endDrag(event, false)}
+      onPointerUp={(event: React.PointerEvent<HTMLButtonElement>) => endDrag(event, true)}
+      onPointerCancel={(event: React.PointerEvent<HTMLButtonElement>) => endDrag(event, false)}
     >
       <m.span
+        key={activeGesture ? `${activeGesture.kind}-${activeGesture.seq}` : "idle"}
         className="stage-mini-body"
+        data-gesture={activeGesture?.kind}
         style={animate ? { rotateY: miniRotateY, rotateX: miniRotateX, transformPerspective: 650 } : undefined}
         animate={animate
-          ? miniGestureAnimate(activeGesture, isThinking, isSelected, isHovered, isDragging)
+          ? miniGestureAnimate(isThinking, isSelected, isHovered, isDragging)
           : { x: 0, y: 0, rotate: 0, rotateX: 0, rotateY: 0, scale: 1 }}
-        transition={!animate ? { duration: 0 } : activeGesture
-          ? { duration: 0.72, ease: [0.22, 1, 0.36, 1] }
-          : SPRING_CONTROL}
+        transition={!animate ? { duration: 0 } : SPRING_CONTROL}
       >
         {animate && (gesture || isHovered) && !isDragging && (
-          <m.span
+          <span
             key={gesture?.seq ?? `hover-${worker.role}`}
             className="stage-gesture-spark"
             aria-hidden="true"
-            initial={{ opacity: 0, y: 5, scale: 0.5 }}
-            animate={{
-              opacity: [0, 1, 1, 0],
-              y: -12,
-              scale: [0.6, 1.2, 1.0, 0.85],
-            }}
-            transition={{ duration: 0.78, ease: "easeOut" }}
           >
             {gesture ? gestureSparkSymbol(gesture.kind) : "♪"}
-          </m.span>
+          </span>
         )}
 
         <span className="stage-mini-core">
@@ -1114,17 +1089,14 @@ const MiniSatellite = memo(function MiniSatellite({
             />
           </span>
           {stored && (
-            <m.span
+            <span
               key={`stored-${stored.seq}`}
               className="stage-mini-stored"
               aria-hidden="true"
-              initial={animate ? { opacity: 0, y: 4 } : false}
-              animate={animate ? { opacity: [0, 1, 1, 0], y: -18 } : { opacity: 1, y: 0 }}
-              transition={{ duration: ACTION_HOLD_MS / 1000, ease: "easeOut" }}
             >
               <StorageGlyph className="stage-mini-stored-icon" />+
               {stored.count}
-            </m.span>
+            </span>
           )}
         </span>
         <span className="stage-mini-label">
@@ -1139,7 +1111,7 @@ const MiniSatellite = memo(function MiniSatellite({
       {liveSpeech && chipSide && !isDragging && (
         <LiveSpeechChip text={liveSpeech} side={chipSide} maxWidth={chipWidth} />
       )}
-    </m.button>
+    </Button>
   );
 });
 
@@ -1941,19 +1913,13 @@ export function ResearcherStage({
                   {storedRecords.toLocaleString("en-US")}
                 </span>
                 {memoryPulse && (
-                  <m.span
+                  <span
                     key={memoryPulse.seq}
                     className="stage-memory-plus"
                     aria-hidden="true"
-                    initial={animate ? { opacity: 0, y: 6 } : false}
-                    animate={animate ? { opacity: [0, 1, 1, 0], y: -8 } : { opacity: 1, y: 0 }}
-                    transition={{
-                      duration: ACTION_HOLD_MS / 1000,
-                      ease: "easeOut",
-                    }}
                   >
                     +{memoryPulse.count}
-                  </m.span>
+                  </span>
                 )}
               </div>
             )}
@@ -1978,18 +1944,19 @@ export function ResearcherStage({
               onPlace={handlePlace}
             />
 
-            <button
+            <Button
+              unstyled
               type="button"
               className="stage-character-hit"
               ref={characterFrameRef}
               aria-label="Focus Supervisor"
               aria-pressed={activeMember.role === "supervisor"}
               aria-keyshortcuts={showcase ? "ArrowLeft ArrowRight" : undefined}
-              onPointerEnter={(event) => {
+              onPointerEnter={(event: React.PointerEvent<HTMLButtonElement>) => {
                 if (event.pointerType !== "touch") setHoveredRole("supervisor");
               }}
               onPointerLeave={() => setHoveredRole(null)}
-              onFocus={(event) => {
+              onFocus={(event: React.FocusEvent<HTMLButtonElement>) => {
                 if (event.currentTarget.matches(":focus-visible")) setHoveredRole("supervisor");
               }}
               onBlur={() => setHoveredRole(null)}
@@ -1997,7 +1964,7 @@ export function ResearcherStage({
               onPointerUp={finishTouch}
               onPointerCancel={() => { touch.current = null; }}
               onKeyDown={handleArrow}
-              onClick={(event) => {
+              onClick={(event: React.MouseEvent<HTMLButtonElement>) => {
                 if (!swiped.current || event.detail === 0) selectRole("supervisor");
                 swiped.current = false;
               }}
@@ -2024,7 +1991,7 @@ export function ResearcherStage({
                   </div>
                 </m.div>
               </div>
-            </button>
+            </Button>
           </div>
 
           {/* The selected member: who it is and what it last did */}

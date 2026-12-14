@@ -67,6 +67,18 @@ describe("Button", () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
+  it("supports custom stage controls without dropping native button semantics", () => {
+    render(
+      <Button unstyled className="stage-character-hit">
+        Focus Supervisor
+      </Button>,
+    );
+    const button = screen.getByRole("button", { name: "Focus Supervisor" });
+    expect(button).toHaveAttribute("type", "button");
+    expect(button).toHaveClass("stage-character-hit");
+    expect(button).not.toHaveClass("btn");
+  });
+
   it("keeps submit semantics and the disabled state of a native button", async () => {
     const onClick = vi.fn();
     const user = userEvent.setup();
@@ -192,7 +204,7 @@ describe("Button", () => {
           continue;
         }
         const source = readFileSync(file, "utf8");
-        if (/<button[\s>]/.test(source) || /className=\{?["'`]btn[\s"'`-]/.test(source)) {
+        if (/<(?:m\.)?button[\s>]/.test(source) || /className=\{?["'`]btn[\s"'`-]/.test(source)) {
           offenders.push(path.relative(WEB_ROOT, file));
         }
       }

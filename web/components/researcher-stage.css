@@ -213,6 +213,72 @@
   width: 100%;
 }
 
+/* Framer Motion owns gaze and the resting control state. These finite CSS
+   sequences restart with each gesture key and retain their content statically
+   when motion is reduced. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion="full"] .stage-mini-body[data-gesture="hop"] {
+    animation: stage-mini-hop 720ms cubic-bezier(.22, 1, .36, 1) both;
+  }
+  [data-motion="full"] .stage-mini-body[data-gesture="wave"] {
+    animation: stage-mini-wave 720ms cubic-bezier(.22, 1, .36, 1) both;
+  }
+  [data-motion="full"] .stage-mini-body[data-gesture="nod"] {
+    animation: stage-mini-nod 720ms cubic-bezier(.22, 1, .36, 1) both;
+  }
+  [data-motion="full"] .stage-gesture-spark {
+    animation: stage-gesture-spark 780ms ease-out both;
+  }
+  [data-motion="full"] .stage-mini-stored {
+    animation: stage-mini-stored 1400ms ease-out both;
+  }
+  [data-motion="full"] .stage-memory-plus {
+    animation: stage-memory-plus 1400ms ease-out both;
+  }
+}
+
+@keyframes stage-mini-hop {
+  0%, 100% { transform: translateY(0) rotate(0) scale(1); }
+  25% { transform: translateY(-10px) rotate(-6deg) scale(1.08); }
+  50% { transform: translateY(2px) rotate(6deg) scale(.96); }
+  75% { transform: translateY(-5px) rotate(-2deg) scale(1.03); }
+}
+
+@keyframes stage-mini-wave {
+  0%, 100% { transform: translateY(0) rotate(0) scale(1); }
+  25% { transform: translateY(-6px) rotate(-10deg) scale(1.05); }
+  55% { transform: translateY(-3px) rotate(10deg) scale(1.02); }
+  78% { transform: translateY(-5px) rotate(-6deg) scale(1.02); }
+}
+
+@keyframes stage-mini-nod {
+  0%, 100% { transform: translateY(0) rotate(0) scale(1); }
+  28% { transform: translateY(5px) rotate(4deg) scale(1.04); }
+  52% { transform: translateY(-2px) rotate(-2deg) scale(1.04); }
+  76% { transform: translateY(5px) rotate(4deg) scale(1.02); }
+}
+
+@keyframes stage-gesture-spark {
+  0% { opacity: 0; transform: translateY(5px) scale(.5); }
+  18% { opacity: 1; transform: translateY(-2px) scale(1.2); }
+  70% { opacity: 1; transform: translateY(-10px) scale(1); }
+  100% { opacity: 0; transform: translateY(-12px) scale(.85); }
+}
+
+@keyframes stage-mini-stored {
+  0% { opacity: 0; transform: translateY(4px); }
+  12% { opacity: 1; transform: translateY(0); }
+  75% { opacity: 1; transform: translateY(-10px); }
+  100% { opacity: 0; transform: translateY(-18px); }
+}
+
+@keyframes stage-memory-plus {
+  0% { opacity: 0; transform: translateY(6px); }
+  12% { opacity: 1; transform: translateY(0); }
+  75% { opacity: 1; transform: translateY(-4px); }
+  100% { opacity: 0; transform: translateY(-8px); }
+}
+
 .stage-gesture-spark {
   position: absolute;
   top: -12px;

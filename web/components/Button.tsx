@@ -1,5 +1,11 @@
 import Link from "next/link";
-import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ReactNode, Ref } from "react";
+import type {
+  AnchorHTMLAttributes,
+  ButtonHTMLAttributes,
+  CSSProperties,
+  ReactNode,
+  Ref,
+} from "react";
 
 /** Colour treatment. A variant never changes a control's box. */
 export type ButtonVariant = "primary" | "outline";
@@ -14,8 +20,12 @@ export type ButtonSize = "xs" | "sm" | "md" | "cta";
 interface Appearance {
   variant?: ButtonVariant;
   size?: ButtonSize;
-  /** Layout hooks only (positioning within a parent); never geometry. */
+  /** Custom art controls keep native semantics without the pill theme. */
+  unstyled?: boolean;
+  /** Themed controls use layout hooks; custom controls own their visual class. */
   className?: string;
+  /** CSS variables and interaction behavior for custom controls. */
+  style?: CSSProperties;
   children: ReactNode;
 }
 
@@ -60,25 +70,43 @@ function isAppRoute(href: string, download: unknown): boolean {
  */
 export function Button(props: ButtonProps) {
   if ("href" in props) {
-    const { variant = "primary", size = "md", className, children, href, ...anchor } = props;
-    const classes = buttonClassName(variant, size, className);
+    const {
+      variant = "primary",
+      size = "md",
+      unstyled = false,
+      className,
+      style,
+      children,
+      href,
+      ...anchor
+    } = props;
+    const classes = unstyled ? className : buttonClassName(variant, size, className);
     if (isAppRoute(href, anchor.download)) {
       return (
-        <Link href={href} className={classes} {...anchor}>
+        <Link href={href} className={classes} style={style} {...anchor}>
           {children}
         </Link>
       );
     }
     return (
-      <a href={href} className={classes} {...anchor}>
+      <a href={href} className={classes} style={style} {...anchor}>
         {children}
       </a>
     );
   }
-  const { variant = "primary", size = "md", className, children, type = "button", ...button } =
-    props;
+  const {
+    variant = "primary",
+    size = "md",
+    unstyled = false,
+    className,
+    style,
+    children,
+    type = "button",
+    ...button
+  } = props;
+  const classes = unstyled ? className : buttonClassName(variant, size, className);
   return (
-    <button type={type} className={buttonClassName(variant, size, className)} {...button}>
+    <button type={type} className={classes} style={style} {...button}>
       {children}
     </button>
   );
