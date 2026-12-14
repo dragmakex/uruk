@@ -169,6 +169,15 @@ function auditPage() {
     for (let parent = el; parent; parent = parent.parentElement) {
       const style = getComputedStyle(parent);
       if (style.clip && style.clip !== "auto") return true;
+      // Sprite sheets deliberately draw their off-screen cells inside an SVG
+      // viewport. Their geometry is not page overflow; the outer SVG is still
+      // measured independently, as is the document's actual scroll width.
+      if (
+        parent instanceof SVGSVGElement &&
+        (style.overflow === "hidden" || style.overflow === "clip")
+      ) {
+        return true;
+      }
     }
     return false;
   };

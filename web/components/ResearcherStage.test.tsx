@@ -56,6 +56,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -278,11 +279,14 @@ describe("ResearcherStage", () => {
 
     sendTouch("pointerdown", 240, 180);
     sendTouch("pointerup", 240, 180);
-    fireEvent.click(ranking);
+    // A browser may suppress the compatibility click specifically after a drag.
+    // The touch release itself must still inspect the agent.
     expect(ranking).toHaveAttribute("aria-pressed", "true");
   });
 
   it("acts out only the hand-offs and commits recorded between snapshots", () => {
+    // jsdom advertises two cores, for which the stage deliberately stays still.
+    vi.spyOn(navigator, "hardwareConcurrency", "get").mockReturnValue(4);
     const { container, rerender } = render(
       <ResearcherStage
         snapshot={parseRunSnapshot(snapshotFixture())}
@@ -320,6 +324,7 @@ describe("ResearcherStage", () => {
   });
 
   it("lets homepage agents gesture on their own without sending anything", () => {
+    vi.spyOn(navigator, "hardwareConcurrency", "get").mockReturnValue(4);
     vi.useFakeTimers();
     try {
       const { container } = render(<ResearcherStage mode="hero" />);
