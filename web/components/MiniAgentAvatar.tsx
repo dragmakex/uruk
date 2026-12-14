@@ -1,31 +1,42 @@
 "use client";
 
-import { memo, useEffect, useId, useState } from "react";
+import { memo } from "react";
 import { m, type MotionValue } from "framer-motion";
 
-// The gallery models are rendered once with a front-facing head. Both crops
-// share the same eye coordinates; only the viewBox and the pose change.
 interface Portrait {
   name: string;
   code: string;
   accent: string;
-  iris: string;
-  tilt: number;
+  skin: string;
+  src: string;
+  visor: string;
+}
+
+// Match the head transform in each portrait so the visor can change expression.
+function portrait(
+  name: string, code: string, accent: string, skin: string,
+  tilt: number, width = 1, height = 1,
+): Portrait {
+  return {
+    name, code, accent, skin,
+    src: `/images/crew/${name === "Dr. Vega" ? "vega" : name.toLowerCase()}.svg`,
+    visor: `rotate(${tilt} 200 245) translate(200 190) scale(${width} ${height}) translate(-200 -190)`,
+  };
 }
 
 const portraits: Record<string, Portrait> = {
-  supervisor: { name: "Stella", code: "00", accent: "#8799de", iris: "#5265c3", tilt: 2.7 },
-  generation: { name: "Edison", code: "01", accent: "#e6a44b", iris: "#e4642e", tilt: -4.6 },
-  reflection: { name: "Lilith", code: "02", accent: "#ae86cf", iris: "#a760ce", tilt: 3.4 },
-  ranking: { name: "Atlas", code: "03", accent: "#e58685", iris: "#b35142", tilt: 0 },
-  proximity: { name: "Pythagoras", code: "04", accent: "#61ae9d", iris: "#168c79", tilt: -2.9 },
-  evolution: { name: "York", code: "05", accent: "#e5975f", iris: "#658246", tilt: 5.2 },
-  meta_review: { name: "Shaka", code: "06", accent: "#72a9d4", iris: "#257bd1", tilt: 0 },
-  search: { name: "Iris", code: "07", accent: "#da739b", iris: "#b64679", tilt: -4.3 },
-  tool: { name: "Forge", code: "08", accent: "#939bc0", iris: "#e49525", tilt: 2 },
+  supervisor: portrait("Dr. Vega", "00", "#849cea", "#bf805d", -6),
+  generation: portrait("Edison", "01", "#de7e48", "#ffe2ca", 4, .97, 1.02),
+  reflection: portrait("Lilith", "02", "#a58be0", "#faddd2", 6, 1.07, 1.03),
+  ranking: portrait("Atlas", "03", "#e36e63", "#b97055", -4, 1.08),
+  proximity: portrait("Pythagoras", "04", "#41b9ad", "#f5c8a5", 3, .98, .97),
+  evolution: portrait("York", "05", "#f3ab51", "#f4bb8c", -6, 1.03, 1.02),
+  meta_review: portrait("Shaka", "06", "#498cd6", "#dd9672", 4, .97, 1.04),
+  search: portrait("Iris", "07", "#d26895", "#fff0e7", 5, 1.02, .97),
+  tool: portrait("Forge", "08", "#91b0d5", "#995942", 1, 1.08, .97),
 };
 
-const unnumbered: Portrait = { name: "", code: "", accent: "#939bc0", iris: "", tilt: 0 };
+const unnumbered: Portrait = { name: "", code: "", accent: "#939bc0", skin: "", src: "", visor: "" };
 
 export function portraitFor(role: string): Portrait {
   return Object.hasOwn(portraits, role) ? portraits[role]! : unnumbered;
@@ -33,112 +44,117 @@ export function portraitFor(role: string): Portrait {
 
 export type MiniMood = "idle" | "happy" | "excited" | "curious";
 
-interface Expression {
+type Expression = {
   role: string;
+  featured?: boolean;
+  thinking?: boolean;
+  waving?: boolean;
   mood?: MiniMood;
   gazeX?: MotionValue<number>;
   gazeY?: MotionValue<number>;
-}
+};
 
-const ink = "#2a1d27";
+const ink = "#17233f";
 
-// Keep blink updates local to the eyes. Static reasoning portraits have no
-// motion values and never start a timer, even on very long threads.
-export const AgentEyes = memo(function AgentEyes({ role, mood, gazeX, gazeY }: Expression) {
-  const id = useId();
-  const [blinking, setBlinking] = useState(false);
-  useEffect(() => {
-    if (!gazeX || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    let timer: number;
-    const schedule = () => {
-      timer = window.setTimeout(() => {
-        if (document.hidden) return schedule();
-        setBlinking(true);
-        timer = window.setTimeout(() => {
-          setBlinking(false);
-          schedule();
-        }, 120);
-      }, 2100 + Math.random() * 3400);
-    };
-    schedule();
-    return () => window.clearTimeout(timer);
-  }, [gazeX]);
-
-  const { iris, tilt } = portraitFor(role);
-  const happy = mood === "happy";
-  const narrow = ["reflection", "ranking", "meta_review", "tool"].includes(role);
-  const height = mood === "curious" ? 1.1 : narrow ? 0.86 : 1;
-  const eye = "M-15 3C-14 -17 9 -18 14 -8Q17 2 10 8C3 13 -10 13 -15 3";
+// The tablet and hand have independent pivots: the stylus can pause over the
+// page, lift to acknowledge a visitor, or follow a line while taking notes.
+function Notebook({ skin, accent }: Portrait) {
   return (
-    <g transform={`rotate(${tilt} 118 134)`}>
-      <defs>
-        <linearGradient id={id} x2="0" y2="1">
-          <stop stopColor={ink} />
-          <stop offset=".65" stopColor={iris} />
-          <stop offset="1" stopColor="#ffefc4" />
-        </linearGradient>
-        <clipPath id={`${id}-clip`}><path d={eye} /></clipPath>
-      </defs>
-      {[-1, 1].map((side) => (
-        <g key={side} transform={`translate(${118 + side * 28} 148) scale(${side} ${height})`}>
-          {blinking || happy ? (
-            <path
-              d={happy ? "M-13 2Q0 -11 14 1L17 -2" : "M-13 0Q0 6 14 -1L16 -3"}
-              fill="none" stroke={ink} strokeWidth={2.8} strokeLinecap="round"
-            />
-          ) : (
-            <g transform={narrow ? "rotate(-7)" : undefined}>
-              <path d={eye} fill="#fffdfb" />
-              <g clipPath={`url(#${id}-clip)`}>
-                {/* Undo the mirror so both pupils follow the same pointer. */}
-                <g transform={`translate(-1.5 0) scale(${side} 1)`}>
-                  <m.g style={{ x: gazeX, y: gazeY }}>
-                    <ellipse cy={-1} rx={10.4} ry={13.5} fill={`url(#${id})`} stroke={ink} strokeWidth={1.2} />
-                    <ellipse cy={-3} rx={5.6} ry={9.2} fill={ink} />
-                    <circle cx={-4.4} cy={-5.8} r={mood === "excited" ? 4.3 : 3.3} fill="white" />
-                    <circle cx={4.5} cy={3.4} r={1.5} fill="white" />
-                  </m.g>
-                </g>
-              </g>
-              <path d="M-15 3C-16 -11 -5 -19 10 -14Q14 -12 18 -16L16 -11L20 -13Q19 -9 14 -7C8 -15 -10 -14 -15 3" fill={ink} />
-            </g>
-          )}
+    <g stroke={ink} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round">
+      <g className="companion-tablet">
+        <path d="M92 402Q88 390 102 390H297Q308 390 306 402L293 480H106Z" fill="#465a80" />
+        <path d="M98 400Q97 395 106 395H300L289 474H110Z" fill="#637aa1" stroke="none" />
+        <circle cx="116" cy="409" r="6" fill={ink} />
+        <circle cx="116" cy="409" r="3" fill={accent} stroke="none" />
+        <path d="M186 432h28v19h-28zM193 432v8h14v-8M193 451v-5h14v5" fill="none" stroke="#dce8ff" />
+        <g className="companion-grip">
+          <path d="M315 471L325 438Q325 427 312 416L292 406Q283 404 283 411L305 428L285 423Q276 424 279 431L296 444L283 441Q277 443 280 449L295 468Z" fill={skin} />
+          <path d="M285 466L323 442L354 471Z" fill={ink} />
         </g>
-      ))}
+      </g>
+      <g className="companion-pen">
+        <path d="M45 460L65 418L79 399L80 383Q77 375 87 372L112 367Q124 368 130 382L114 400Q106 417 90 427L80 462Z" fill={skin} />
+        <path d="M56 349L62 345L149 394L158 404L144 402Z" fill="#f5f9ff" />
+        <path d="M64 353L123 387" fill="none" stroke={accent} strokeWidth="3" />
+        <path d="M86 396L96 377Q101 371 111 374L129 384Q133 393 123 393L111 389L116 394Q120 401 110 401L113 406Q112 414 102 410L92 416" fill={skin} />
+        <path d="M22 470L54 414L96 435L85 469Z" fill={ink} />
+        <path d="M54 421L91 439" stroke={accent} strokeWidth="5" />
+      </g>
     </g>
   );
-});
+}
+
+// Three cells share one image. The coat sits between the two moving layers
+// so long hair passes behind the shoulders, not over the lapels.
+const layerX = { hair: 0, coat: -400, face: -800 };
+
+function PortraitLayer({ src, part, gazeX, gazeY, children }: {
+  src: string;
+  part: keyof typeof layerX;
+  gazeX?: MotionValue<number>;
+  gazeY?: MotionValue<number>;
+  children?: React.ReactNode;
+}) {
+  const cell = (
+    <svg width="400" height="460" overflow="hidden">
+      <image href={src} x={layerX[part]} width="1200" height="460" />
+    </svg>
+  );
+  if (part === "coat") return cell;
+  return (
+    <g className="companion-head">
+      <m.g style={gazeX ? { x: gazeX, y: gazeY } : undefined}>
+        {cell}
+        {children}
+      </m.g>
+    </g>
+  );
+}
 
 export const MiniAgentAvatar = memo(function MiniAgentAvatar({
-  thinking,
-  waving,
-  ...expression
-}: Expression & { thinking?: boolean; waving?: boolean }) {
-  const { name, accent } = portraitFor(expression.role);
+  role, featured, mood = "idle", thinking, waving, gazeX, gazeY,
+}: Expression) {
+  const art = portraitFor(role);
+  const light = mood === "happy" ? "M114 188Q149 149 181 182M219 182Q251 149 286 188"
+    : mood === "curious" ? "M114 184L177 171M221 173L286 168"
+    : "M110 181Q196 164 289 182";
   return (
-    <svg viewBox="0 21 236 236" width="100%" height="100%" aria-hidden="true">
-      {name ? (
+    <svg
+      className="companion"
+      viewBox={featured ? "0 -12 400 472" : "0 0 400 400"}
+      width="100%" height="100%" aria-hidden="true"
+      data-agent={art.name} data-mood={mood}
+    >
+      {art.src ? (
         <>
-          <image href={`/images/crew/${name.toLowerCase()}.webp`} y={21} width={236} height={236} />
-          <AgentEyes {...expression} />
+          <PortraitLayer src={art.src} part="hair" gazeX={gazeX} gazeY={gazeY} />
+          <PortraitLayer src={art.src} part="coat" />
+          <PortraitLayer src={art.src} part="face" gazeX={gazeX} gazeY={gazeY}>
+            <g transform={art.visor}>
+              <g className="companion-light">
+                <path d={light} stroke={mood === "excited" ? "#e6ffff" : "#83e6ff"}
+                  strokeWidth={featured ? 5 : 8} strokeLinecap="round" fill="none" />
+                {featured && mood === "idle" && (
+                  <m.g style={gazeX ? { x: gazeX, y: gazeY } : undefined}>
+                    <path d="M181 173H219" stroke="#eaffff" strokeWidth="5" strokeLinecap="round" />
+                  </m.g>
+                )}
+              </g>
+            </g>
+          </PortraitLayer>
+          {featured && <Notebook {...art} />}
+          {waving && (
+            <g transform={featured ? "translate(23 10)" : undefined}>
+              <g className="companion-wave" stroke={ink} strokeWidth={featured ? 2.6 : 5} strokeLinejoin="round">
+                <path d="M287 363Q254 338 258 304Q261 289 275 304L283 316L280 271Q284 257 295 270L303 301L308 259Q318 245 324 263L322 300L337 270Q351 264 349 284L336 313Q349 297 355 310L335 357L336 400H284Z" fill={art.skin} />
+                <path d="M278 374L341 363L368 456H266Z" fill={ink} />
+                <path d="M281 382L341 372" stroke={art.accent} strokeWidth="5" />
+              </g>
+            </g>
+          )}
         </>
-      ) : (
-        <circle cx={118} cy={139} r={60} fill={accent} />
-      )}
-      {waving && (
-        <m.g
-          style={{ transformOrigin: "191px 216px" }}
-          initial={{ rotate: -18, scale: 0.7, opacity: 0 }}
-          animate={{ rotate: [-16, 22, -16, 20, -10, 0], scale: 1, opacity: 1 }}
-          transition={{ duration: 0.72, ease: "easeInOut" }}
-        >
-          <path
-            d="M180 218Q165 205 169 185Q171 174 178 185L179 163Q182 154 188 163L190 179L194 157Q201 151 202 162L201 182Q216 158 214 177L209 200Q204 217 190 220Z"
-            fill="#fffdf5" stroke={ink} strokeWidth={4} strokeLinejoin="round"
-          />
-        </m.g>
-      )}
-      {thinking && <circle cx={189} cy={67} r={13} fill={accent} stroke="white" strokeWidth={5} />}
+      ) : <circle cx="200" cy="200" r="120" fill={art.accent} />}
+      {thinking && <circle cx="319" cy="82" r="21" fill={art.accent} stroke="white" strokeWidth="7" />}
     </svg>
   );
 });

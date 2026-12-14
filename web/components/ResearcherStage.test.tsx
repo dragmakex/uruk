@@ -76,7 +76,7 @@ describe("ResearcherStage", () => {
       Evolution: "York", "Meta-review": "Shaka", Search: "Iris", Tool: "Forge",
     })) {
       const button = screen.getByRole("button", { name: `Inspect ${role}` });
-      expect(button.querySelector("image")).toHaveAttribute("href", `/images/crew/${name.toLowerCase()}.webp`);
+      expect(button.querySelector(".companion")).toHaveAttribute("data-agent", name);
       await user.click(button);
       expect(container.querySelector(".stage-response-name")?.textContent).toBe(role);
     }
@@ -89,9 +89,8 @@ describe("ResearcherStage", () => {
     expect(
       screen.getByRole("region", { name: "Interactive research team" }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByAltText("URUKAI Principal Researcher"),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Focus Supervisor" }).querySelector(".companion"))
+      .toHaveAttribute("data-agent", "Dr. Vega");
     expect(
       screen.queryByRole("button", { name: "Center" }),
     ).not.toBeInTheDocument();
@@ -111,6 +110,11 @@ describe("ResearcherStage", () => {
     const user = userEvent.setup();
     render(<ResearcherStage mode="hero" />);
 
+    expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label")))
+      .toEqual([
+        ...ROLE_ORDER.slice(1).map((role) => `Inspect ${ROLES[role]!.label}`),
+        "Focus Supervisor",
+      ]);
     expect(screen.queryByText(/2 active/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Principal Lead/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/thinking/i)).not.toBeInTheDocument();
@@ -122,6 +126,23 @@ describe("ResearcherStage", () => {
     expect(
       screen.getByText(/Pairwise comparisons, scientific debate and Elo ranking/i),
     ).toBeInTheDocument();
+  });
+
+  it("wraps between Supervisor and Meta-review even when animations are disabled", async () => {
+    const cores = vi.spyOn(navigator, "hardwareConcurrency", "get").mockReturnValue(2);
+    try {
+      const user = userEvent.setup();
+      render(<ResearcherStage mode="hero" />);
+      const lead = screen.getByRole("button", { name: "Focus Supervisor" });
+      lead.focus();
+      await user.keyboard("{ArrowLeft}");
+      expect(screen.getByRole("button", { name: "Inspect Meta-review" }))
+        .toHaveAttribute("aria-pressed", "true");
+      await user.keyboard("{ArrowRight}");
+      expect(lead).toHaveAttribute("aria-pressed", "true");
+    } finally {
+      cores.mockRestore();
+    }
   });
 
   it.each(ROLE_ORDER)("keeps the %s description as one text line", async (role) => {
