@@ -60,6 +60,10 @@ async fn paper_ideas(
     let mut ideas = Vec::new();
     for summary in summaries {
         let item = store.get_item(&summary.id).await?;
+        let reviews = store.list_reviews_for_item(&summary.id).await?;
+        if !item.reportable(&reviews) {
+            continue;
+        }
         let reading_hit = item
             .hypothesis
             .iter()
@@ -76,7 +80,7 @@ async fn paper_ideas(
             }
         }
         let mut observations = Vec::new();
-        for review in store.list_reviews_for_item(&summary.id).await? {
+        for review in reviews {
             for o in &review.observations {
                 if &o.source_id == source_id {
                     observations.push((o.observation.clone(), o.locator.clone()));

@@ -9,7 +9,8 @@ use crate::records::*;
 use crate::store::{BudgetUsage, Store};
 use time::OffsetDateTime;
 
-mod selection;
+mod exploration;
+pub(crate) mod selection;
 
 /// Weights for campaign work selection (SPEC §6).
 ///
@@ -82,6 +83,44 @@ pub struct WorkItem {
 }
 
 impl WorkItem {
+    pub(crate) fn model_calls(&self, goal: &Goal) -> Result<u32> {
+        // Reserve every call this task can make before admission, rather
+        // than discovering a multi-pair proximity task is unaffordable midway.
+        let calls = match (self.role, self.strategy.as_str()) {
+            (Role::Tool, _) | (Role::Search, "acquire") => 0,
+            (Role::Proximity, "cluster") => {
+                let bound = if self.input_refs.is_empty() {
+                    6
+                } else {
+                    let n = self.input_refs.len();
+                    n.saturating_mul(n.saturating_sub(1))
+                        .saturating_div(2)
+                        .min(6) as u32
+                };
+                match self
+                    .payload
+                    .as_ref()
+                    .and_then(|payload| payload.get("model_calls"))
+                {
+                    Some(value) => value
+                        .as_u64()
+                        .and_then(|n| u32::try_from(n).ok())
+                        .filter(|n| *n <= bound)
+                        .ok_or_else(|| {
+                            crate::Error::validation(format!(
+                                "proximity model_calls must be an integer from 0 to {bound}"
+                            ))
+                        })?,
+                    None => bound,
+                }
+            }
+            (_, "debate") => goal.budget.max_debate_turns.clamp(1, 10),
+            _ => 1,
+        };
+
+        Ok(calls)
+    }
+
     fn new(
         role: Role,
         strategy: &str,
@@ -198,7 +237,17 @@ pub async fn select_work(
     limit: usize,
     iteration: u32,
 ) -> Result<Vec<WorkItem>> {
-    selection::select(store, run_id, goal, plan, weights, limit, iteration).await
+    selection::select(
+        store,
+        run_id,
+        goal,
+        plan,
+        weights,
+        limit,
+        iteration,
+        u64::MAX,
+    )
+    .await
 }
 
 /// Whether the run should stop, and why (SPEC §6).

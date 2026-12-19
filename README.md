@@ -56,6 +56,18 @@ them on.
 </picture>
 </p>
 
+## Autonomous runs
+
+After launch there is no confirmation step. The supervisor narrows exploration
+when a branch and its initial screen cannot both fit the remaining calls and
+rounds. It keeps the original question, permissions and report reserve. A failed
+screen leaves a record, not a finding. You can still cancel a run.
+
+Temporary capacity limits queue the work. Recovery resumes automatically;
+restarting the service reopens the durable queue. Unknown external actions are
+not repeated. [Routing and policy selection](docs/WEB.md#autonomous-research)
+explain the optional alternate connection and how prior runs influence new ones.
+
 ## How a run works
 
 A run is a loop, not a pipeline. The Supervisor reads the current records and

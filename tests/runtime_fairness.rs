@@ -372,13 +372,15 @@ async fn measured_worker_width_changes_concurrency_not_total_round_work() {
         .unwrap();
         let peak = provider.peak.load(Ordering::SeqCst);
         let completed = provider.completed.load(Ordering::SeqCst);
-        let durations = provider.durations.lock().unwrap();
-        let total_provider_us: u128 = durations.iter().map(Duration::as_micros).sum();
-        println!(
-            "runtime_metrics workers={workers} observed_peak={peak} completed={completed} elapsed_us={} provider_duration_total_us={total_provider_us} provider_duration_max_us={}",
-            began.elapsed().as_micros(),
-            durations.iter().map(Duration::as_micros).max().unwrap_or(0)
-        );
+        {
+            let durations = provider.durations.lock().unwrap();
+            let total_provider_us: u128 = durations.iter().map(Duration::as_micros).sum();
+            println!(
+                "runtime_metrics workers={workers} observed_peak={peak} completed={completed} elapsed_us={} provider_duration_total_us={total_provider_us} provider_duration_max_us={}",
+                began.elapsed().as_micros(),
+                durations.iter().map(Duration::as_micros).max().unwrap_or(0)
+            );
+        }
         assert_eq!(peak, workers);
         assert_eq!(completed, 8);
         assert_eq!(summary.reviews, 8);

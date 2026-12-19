@@ -45,14 +45,23 @@ pub(super) async fn collect(
         .into_iter()
         .map(|s| (s.id.clone(), s))
         .collect();
-    let count = summaries.len();
+    let mut count = 0;
     let mut findings = Vec::new();
-    for summary in summaries.into_iter().take(5) {
+    for summary in summaries {
+        let item = store.get_item(&summary.id).await?;
+        let reviews = store.list_reviews_for_item(&summary.id).await?;
+        if !item.reportable(&reviews) {
+            continue;
+        }
+        count += 1;
+        if findings.len() == 5 {
+            continue;
+        }
         let evidence: Vec<_> = store.evidence_for_item(&summary.id).await?;
         let mut finding = Finding {
-            item: store.get_item(&summary.id).await?,
+            item,
             evidence,
-            reviews: store.list_reviews_for_item(&summary.id).await?,
+            reviews,
             summary,
             sources: Vec::new(),
         };

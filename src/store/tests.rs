@@ -122,35 +122,6 @@ pub(crate) fn test_plan(run_id: &RunId, goal_id: &GoalId) -> Plan {
     }
 }
 
-/// Insert a real review with a recorded basis.
-pub(crate) async fn stored_review(store: &Store, run_id: &RunId, item: &ResearchItem) -> ReviewId {
-    let review = Review {
-        id: ReviewId::new(),
-        schema_version: SCHEMA_VERSION,
-        run_id: run_id.clone(),
-        item_id: item.id.clone(),
-        item_hash: item.content_hash.clone(),
-        strategy: ReviewStrategy::Full,
-        verdict: Some(ReviewVerdict::Pass),
-        assessment_text: "reviewed".into(),
-        evidence: vec![],
-        objections: vec![],
-        unknowns: vec![],
-        next_actions: vec![],
-        execution_requests: vec![],
-        observations: vec![],
-        score: None,
-        author: Author::Agent {
-            role: "reflection".into(),
-            strategy: "full".into(),
-        },
-        produced_by: None,
-        created_at: now(),
-    };
-    store.insert_review(&review).await.unwrap();
-    review.id
-}
-
 async fn setup() -> (Store, Run, Goal) {
     let store = Store::open_in_memory().await.unwrap();
     let (run, goal) = test_run();

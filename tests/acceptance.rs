@@ -7,7 +7,7 @@ mod common;
 use common::*;
 use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
-use uruk::agents::outputs::{self, ObservationReviewOutput};
+use uruk::agents::outputs;
 use uruk::agents::{evolution, ranking, reflection, supervisor};
 use uruk::provider::MockProvider;
 use uruk::records::*;
@@ -873,7 +873,7 @@ async fn allowed_execution_runs_without_approval_and_supports_the_claim() {
         g.permissions.read_paths.push(read_dir);
     })
     .await;
-    let item = seed_item(&f, "mean is above zero").await;
+    seed_item(&f, "mean is above zero").await;
 
     // The allowed execution runs in the same scheduler pass, its result is
     // reviewed, and the claim is supported by empirical evidence.

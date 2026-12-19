@@ -278,6 +278,14 @@ async fn render_records(ctx: &AgentContext) -> Result<String> {
     if !items.is_empty() {
         out.push_str("## Items\n\n");
         for item in &items {
+            if !item.reportable(&reviews) {
+                // Preserve the audit trail without feeding rejected claims into synthesis.
+                out.push_str(&format!(
+                    "[{}] {} (audit only: no valid screen; exclude from findings)\n\n",
+                    item.id, item.title
+                ));
+                continue;
+            }
             let disposition = ctx.store.get_disposition(&item.id).await?;
             out.push_str(&format!(
                 "[{}] {} ({}, disposition: {})\n{}\n\n",

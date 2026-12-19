@@ -115,6 +115,18 @@ pub struct ResearchItem {
 }
 
 impl ResearchItem {
+    /// An engine-generated candidate must pass its own screen. Supplied
+    /// material and standalone analyses are still available as context.
+    pub(crate) fn reportable(&self, reviews: &[super::Review]) -> bool {
+        if !self.kind.is_rankable() || self.produced_by.is_none() {
+            return true;
+        }
+        let mut own = reviews
+            .iter()
+            .filter(|r| r.item_id == self.id && r.item_hash == self.content_hash);
+        own.clone().any(super::Review::passes_initial) && !own.any(super::Review::invalidates)
+    }
+
     /// Whether this item was derived from another.
     pub fn is_child(&self) -> bool {
         !self.parent_ids.is_empty()

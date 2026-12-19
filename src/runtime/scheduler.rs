@@ -200,7 +200,7 @@ impl Scheduler {
         if !uncertain.is_empty() {
             tracing::warn!(
                 count = uncertain.len(),
-                "tasks with unknown external outcomes require review before retry"
+                "skipping interrupted external actions with unknown outcomes"
             );
         }
 
@@ -597,7 +597,15 @@ impl Scheduler {
     /// Ask the Supervisor for work and persist it before dispatch (SPEC §6).
     async fn admit(&self, goal: &Goal, plan: &Plan, iteration: u32, limit: usize) -> Result<usize> {
         let run_id = &goal.run_id;
-        let mut work = supervisor::select_work(
+        let dispatches = self
+            .store
+            .dispatch_capacity(
+                run_id,
+                goal.budget.max_iterations,
+                self.config.batch_size as u32,
+            )
+            .await?;
+        let mut work = supervisor::selection::select(
             &self.store,
             run_id,
             goal,
@@ -605,6 +613,7 @@ impl Scheduler {
             &self.config.weights,
             limit,
             iteration,
+            dispatches,
         )
         .await?;
 
@@ -695,39 +704,7 @@ impl Scheduler {
         work: &supervisor::WorkItem,
         identity: &str,
     ) -> Result<Task> {
-        // Reserve every call this task can make before admission, rather
-        // than discovering a multi-pair proximity task is unaffordable midway.
-        let calls = match (work.role, work.strategy.as_str()) {
-            (Role::Tool, _) | (Role::Search, "acquire") => 0,
-            (Role::Proximity, "cluster") => {
-                let bound = if work.input_refs.is_empty() {
-                    6
-                } else {
-                    let n = work.input_refs.len();
-                    n.saturating_mul(n.saturating_sub(1))
-                        .saturating_div(2)
-                        .min(6) as u32
-                };
-                match work
-                    .payload
-                    .as_ref()
-                    .and_then(|payload| payload.get("model_calls"))
-                {
-                    Some(value) => value
-                        .as_u64()
-                        .and_then(|n| u32::try_from(n).ok())
-                        .filter(|n| *n <= bound)
-                        .ok_or_else(|| {
-                            Error::validation(format!(
-                                "proximity model_calls must be an integer from 0 to {bound}"
-                            ))
-                        })?,
-                    None => bound,
-                }
-            }
-            (_, "debate") => goal.budget.max_debate_turns.clamp(1, 10),
-            _ => 1,
-        };
+        let calls = work.model_calls(goal)?;
 
         Ok(Task {
             id: TaskId::new(),
