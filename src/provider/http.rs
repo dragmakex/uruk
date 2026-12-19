@@ -74,6 +74,8 @@ pub struct HttpProvider {
     /// schedule it resolves to at request time is one per upstream/account
     /// identity, making each account's limit process-wide.
     rpm: Option<NonZeroU32>,
+    fallback: Option<Arc<HttpProvider>>,
+    cooldown: Arc<std::sync::Mutex<Option<tokio::time::Instant>>>,
 }
 
 fn parse_request_timeout(value: Option<&str>) -> Result<Duration> {
@@ -183,6 +185,8 @@ impl HttpProvider {
             probe_backoff: ProbeBackoff::DEFAULT,
             reasoning_effort: None,
             rpm: None,
+            fallback: None,
+            cooldown: Default::default(),
         })
     }
 
@@ -236,6 +240,19 @@ impl HttpProvider {
                 ))
             })?;
             provider = provider.with_requests_per_minute(NonZeroU32::new(rpm));
+        }
+        if let Ok(url) = std::env::var("URUK_FALLBACK_URL")
+            && !url.trim().is_empty()
+        {
+            let model = std::env::var("URUK_FALLBACK_MODEL")
+                .map_err(|_| Error::validation("URUK_FALLBACK_URL requires URUK_FALLBACK_MODEL"))?;
+            let key = std::env::var("URUK_FALLBACK_API_KEY")
+                .ok()
+                .filter(|s| !s.trim().is_empty());
+            let alternate = Self::new_with_timeout(url, key, model, timeout)?
+                .with_reasoning_effort(provider.reasoning_effort.clone())
+                .with_requests_per_minute(provider.rpm);
+            provider = provider.with_fallback(alternate)?;
         }
         Ok(Some(provider))
     }
@@ -309,9 +326,100 @@ impl HttpProvider {
         &self.base_url
     }
 
-    /// The process-wide availability gate of this handle's upstream.
+    /// Authorize one alternate route for the same research material. Its
+    /// credentials and model are independent of the primary connection.
+    pub fn with_fallback(mut self, alternate: Self) -> Result<Self> {
+        if alternate.fallback.is_some()
+            || alternate.model.trim().is_empty()
+            || (alternate.base_url == self.base_url && alternate.model == self.model)
+        {
+            return Err(Error::validation("configure one distinct alternate route"));
+        }
+        self.fallback = Some(Arc::new(alternate));
+        Ok(self)
+    }
+
     fn gate(&self) -> Arc<UpstreamGate> {
-        UpstreamGate::shared(&self.upstream)
+        match &self.fallback {
+            None => UpstreamGate::shared(&self.upstream),
+            Some(other) => UpstreamGate::shared(&format!(
+                "{}|{}|{}|{}",
+                self.upstream, self.model, other.upstream, other.model
+            )),
+        }
+    }
+
+    async fn send_routed(
+        &self,
+        url: &str,
+        body: &serde_json::Value,
+        attempts: &Attempts,
+    ) -> std::result::Result<ChatResponse, SendError> {
+        let Some(other) = &self.fallback else {
+            return self.send_key_cycle(url, body, attempts).await;
+        };
+        let now = tokio::time::Instant::now();
+        let primary_ready = self
+            .cooldown
+            .lock()
+            .unwrap()
+            .is_none_or(|until| until <= now);
+        let alternate_ready = other
+            .cooldown
+            .lock()
+            .unwrap()
+            .is_none_or(|until| until <= now);
+        let mut sent = false;
+        if primary_ready {
+            match self.send_key_cycle(url, body, attempts).await {
+                Err(SendError::Transient(
+                    fault @ (TransientFault::Status {
+                        status: 429 | 502..=504,
+                        ..
+                    }
+                    | TransientFault::Transport {
+                        phase: TransportPhase::Connect,
+                        ..
+                    }),
+                )) => {
+                    self.defer_route(&fault);
+                    sent = true;
+                }
+                result => return result,
+            }
+        }
+        if alternate_ready {
+            if sent {
+                attempts.resend().await.map_err(SendError::Permanent)?;
+            }
+            let mut request = body.clone();
+            request["model"] = serde_json::Value::String(other.model.clone());
+            let endpoint = format!("{}/chat/completions", other.base_url);
+            match other.send_key_cycle(&endpoint, &request, attempts).await {
+                Err(SendError::Transient(fault)) => other.defer_route(&fault),
+                result => return result,
+            }
+        }
+        let primary = *self.cooldown.lock().unwrap();
+        let alternate = *other.cooldown.lock().unwrap();
+        let retry = primary
+            .min(alternate)
+            .map(|time| time.saturating_duration_since(tokio::time::Instant::now()));
+        Err(SendError::Transient(TransientFault::status(
+            429,
+            retry,
+            "all configured routes busy",
+        )))
+    }
+
+    fn defer_route(&self, fault: &TransientFault) {
+        let delay = fault.retry_after().unwrap_or(Duration::from_secs(1));
+        let now = tokio::time::Instant::now();
+        let until = now
+            .checked_add(delay)
+            .unwrap_or(now + Duration::from_secs(u32::MAX.into()));
+        let mut cooldown = self.cooldown.lock().unwrap();
+        *cooldown = (*cooldown).max(Some(until));
     }
 
     /// Persist each physical send separately, including failed probes.
@@ -853,7 +961,7 @@ impl Provider for HttpProvider {
         body["stream_options"] = serde_json::json!({"include_usage": true});
         let gate = self.gate();
         complete_through_gate(&gate, None, &self.probe_backoff, attempts, || {
-            self.send_key_cycle(&url, &body, attempts)
+            self.send_routed(&url, &body, attempts)
         })
         .await
     }
@@ -1142,6 +1250,67 @@ mod tests {
             !server.await.unwrap(),
             "a permanent 4xx must not try another key"
         );
+    }
+
+    #[tokio::test]
+    async fn fallback_after_capacity_failure_is_separate_and_counted() {
+        use axum::{
+            Json, Router,
+            http::{HeaderMap, StatusCode},
+            routing::post,
+        };
+        use serde_json::{Value, json};
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", server.local_addr().unwrap());
+        async fn alternate(headers: HeaderMap, Json(body): Json<Value>) -> Json<Value> {
+            assert_eq!(body["model"], "alternate");
+            assert_eq!(headers["authorization"], "Bearer second");
+            Json(json!({
+                "id": "1", "model": "alternate",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": "served"}, "finish_reason": "stop"}]
+            }))
+        }
+        let app = Router::new()
+            .route(
+                "/primary/chat/completions",
+                post(|| async { StatusCode::TOO_MANY_REQUESTS }),
+            )
+            .route(
+                "/invalid/chat/completions",
+                post(|| async { StatusCode::BAD_REQUEST }),
+            )
+            .route("/alternate/chat/completions", post(alternate));
+        let handle = tokio::spawn(async move { axum::serve(server, app).await.unwrap() });
+        for path in ["primary", "invalid"] {
+            let alternate = HttpProvider::new(
+                format!("{base}/alternate"),
+                Some("second".into()),
+                "alternate",
+            )
+            .unwrap();
+            let provider =
+                HttpProvider::new(format!("{base}/{path}"), Some("first".into()), "primary")
+                    .unwrap()
+                    .with_fallback(alternate)
+                    .unwrap();
+            let attempts = Attempts::default();
+            let request = ChatRequest::new("primary", vec![super::super::Message::user("hello")]);
+            let result = tokio::time::timeout(
+                Duration::from_secs(3),
+                provider.complete_counted(request, &attempts),
+            )
+            .await
+            .unwrap();
+            if path == "primary" {
+                assert_eq!(result.unwrap().text(), "served");
+                assert_eq!(attempts.resends(), 1);
+            } else {
+                assert!(result.is_err());
+                assert_eq!(attempts.resends(), 0);
+            }
+            assert_eq!(attempts.count(), 1);
+        }
+        handle.abort();
     }
 
     fn successful_response(text: &str) -> String {

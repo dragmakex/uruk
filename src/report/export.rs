@@ -905,7 +905,7 @@ async fn build_report(
     if manifest.counts.tasks_uncertain > 0 {
         s.push_str(&format!(
             "- {} task(s) were interrupted with external effects of unknown outcome and \
-             require review before retry.\n",
+             were not repeated.\n",
             manifest.counts.tasks_uncertain
         ));
     }

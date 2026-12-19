@@ -136,6 +136,7 @@ fn sample(
     reviews: &[Review],
     seed: u64,
     limit: usize,
+    first_strategy: &str,
 ) -> Vec<WorkItem> {
     let (mut tools, proposals): (Vec<_>, Vec<_>) =
         proposals.into_iter().partition(|w| w.role == Role::Tool);
@@ -152,19 +153,33 @@ fn sample(
         task.role == Role::Generation && task.strategy == "debate" && task.attempts > 0
     });
 
-    // Reserve a first producer, the first child, and required feedback ahead
-    // of stochastic repeat work. They use existing bounded slots, not extra
-    // calls. Everything else retains outcome-informed sampling.
+    // Give each eligible stage a first opportunity before stochastic repeats.
+    // These checkpoints use existing slots, not extra calls.
     let mut required = reserve_checkpoint(
         &mut proposals,
         !has_generation,
         Role::Generation,
-        Some("literature"),
+        Some(first_strategy),
     );
     if required.is_empty() {
         required = reserve_checkpoint(&mut proposals, !has_generation, Role::Generation, None);
     }
     required.extend(feedback);
+    for (role, strategy) in [
+        (Role::Ranking, None),
+        (Role::Reflection, Some("full")),
+        (Role::Proximity, Some("cluster")),
+    ] {
+        let attempted = tasks
+            .iter()
+            .any(|t| t.role == role && t.attempts > 0 && strategy.is_none_or(|s| t.strategy == s));
+        required.extend(reserve_checkpoint(
+            &mut proposals,
+            !attempted,
+            role,
+            strategy,
+        ));
+    }
     required.extend(reserve_checkpoint(
         &mut proposals,
         !has_evolution,
@@ -222,7 +237,7 @@ fn sample(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn select(
+pub(crate) async fn select(
     store: &Store,
     run_id: &RunId,
     goal: &Goal,
@@ -230,6 +245,7 @@ pub(super) async fn select(
     weights: &Weights,
     limit: usize,
     _iteration: u32,
+    mut dispatches: u64,
 ) -> Result<Vec<WorkItem>> {
     weights.validate()?;
     let enabled = |role: Role| plan.roles.iter().any(|r| r == role.as_str());
@@ -695,6 +711,7 @@ pub(super) async fn select(
     );
     let mut seed = [0; 8];
     seed.copy_from_slice(&seed_bytes[..8]);
+    let first_strategy = super::exploration::first_strategy(store, goal).await?;
     let mut selected = sample(
         work,
         &tasks,
@@ -702,28 +719,69 @@ pub(super) async fn select(
         &reviews,
         u64::from_le_bytes(seed),
         usize::MAX,
+        first_strategy,
     );
-    // Continue past unavailable producer opportunities instead of leaving a
-    // free slot while independent review or comparison work is available.
+    // A branch needs a dispatch and a call for its screen in addition
+    // to the producer's own worst-case cost. Protect that headroom until
+    // the producer settles, including across restart. Existing screens
+    // come first, even if a debate received a higher draw.
+    let screen = enabled(Role::Reflection);
+    let producer = |role| matches!(role, Role::Generation | Role::Evolution);
+    let held = tasks
+        .iter()
+        .filter(|t| screen && producer(t.role) && !t.state.is_terminal())
+        .count() as u64;
+    let usage = store.budget_usage(run_id).await?;
+    let mut calls = u64::from(
+        goal.budget
+            .max_model_calls
+            .saturating_sub(goal.budget.reserve_calls_for_output)
+            .saturating_sub(usage.committed_calls()),
+    )
+    .saturating_sub(held);
+    dispatches = dispatches.saturating_sub(held);
+    let crowded = calls
+        < slots as u64 * (1 + u64::from(screen))
+            + u64::from(goal.budget.max_debate_turns.saturating_sub(1));
+    selected.sort_by_key(|w| {
+        if w.role == Role::Reflection && w.strategy == "initial" {
+            0
+        } else if crowded && w.role == Role::Generation && w.strategy == "debate" {
+            2
+        } else {
+            1
+        }
+    });
     let mut remaining = slots;
     let mut model_count = 0;
-    selected.retain(|w| {
+    let mut affordable = Vec::new();
+    for mut w in selected {
+        // Refill can queue more work than there are free workers. Persist
+        // screen precedence so the next refill sees eligible comparison pairs.
+        if w.role == Role::Reflection && w.strategy == "initial" {
+            w.priority += 6.0;
+        }
         if w.role == Role::Tool {
-            return true;
+            affordable.push(w);
+            continue;
         }
-        if model_count == limit {
-            return false;
+        if model_count == limit || (producer(w.role) && remaining == 0) {
+            continue;
         }
-        if matches!(w.role, Role::Generation | Role::Evolution) {
-            if remaining == 0 {
-                return false;
-            }
+        let extra = u64::from(screen && producer(w.role));
+        let cost = u64::from(w.model_calls(goal)?) + extra;
+        if cost > calls || 1 + extra > dispatches {
+            continue;
+        }
+        calls -= cost;
+        dispatches -= 1 + extra;
+        if producer(w.role) {
             remaining -= 1;
         }
         model_count += 1;
-        true
-    });
-    Ok(selected)
+        affordable.push(w);
+    }
+    Ok(affordable)
 }
 
 fn search_enabled(goal: &Goal) -> bool {
@@ -775,6 +833,19 @@ mod tests {
     }
 
     #[test]
+    fn repeat_generation_cannot_starve_the_first_tournament() {
+        let history = [task(Role::Generation, "debate", TaskState::Completed, 1)];
+        let work = vec![
+            WorkItem::new(Role::Generation, "literature", vec![], 3.0, "repeat".into()),
+            WorkItem::new(Role::Ranking, "pairwise", vec![], 1.0, "compare".into()),
+        ];
+        for seed in 0..32 {
+            let selected = sample(work.clone(), &history, &[], &[], seed, 1, "literature");
+            assert_eq!(selected[0].role, Role::Ranking, "seed {seed}");
+        }
+    }
+
+    #[test]
     fn required_feedback_is_not_starved_by_weighted_sampling() {
         let proposal = |role, strategy: &str, priority| {
             WorkItem::new(role, strategy, vec![], priority, "regression".into())
@@ -806,7 +877,15 @@ mod tests {
             .collect::<Vec<_>>()
         };
         for seed in 0_u64..32 {
-            let selected = sample(work.clone(), &history, &[], &[], seed, usize::MAX);
+            let selected = sample(
+                work.clone(),
+                &history,
+                &[],
+                &[],
+                seed,
+                usize::MAX,
+                "literature",
+            );
             let feedback = selected
                 .iter()
                 .find(|work| work.role == Role::MetaReview && work.strategy == "synthesize")
@@ -819,7 +898,7 @@ mod tests {
                 "feedback lost dispatch priority for seed {seed}: {selected:?}"
             );
 
-            let bounded = sample(work.clone(), &history, &[], &[], seed, 1);
+            let bounded = sample(work.clone(), &history, &[], &[], seed, 1, "literature");
             assert_eq!(
                 bounded
                     .iter()
@@ -842,7 +921,7 @@ mod tests {
         let cancelled = task(Role::Generation, "debate", TaskState::Cancelled, 0);
         let tasks = [cancelled];
         let stats = strategy_statistics(&tasks, &[], &[]);
-        assert!(stats.get(&(Role::Generation.as_str(), "debate")).is_none());
+        assert!(!stats.contains_key(&(Role::Generation.as_str(), "debate")));
     }
 
     #[test]
@@ -869,7 +948,15 @@ mod tests {
         ];
 
         for seed in 0_u64..32 {
-            let selected = sample(work.clone(), &history, &[], &[], seed, usize::MAX);
+            let selected = sample(
+                work.clone(),
+                &history,
+                &[],
+                &[],
+                seed,
+                usize::MAX,
+                "literature",
+            );
             let debate = selected
                 .iter()
                 .find(|work| work.strategy == "debate")
@@ -883,7 +970,7 @@ mod tests {
                 "fresh debate must outrank repeat literature for seed {seed}"
             );
 
-            let bounded = sample(work.clone(), &history, &[], &[], seed, 1);
+            let bounded = sample(work.clone(), &history, &[], &[], seed, 1, "literature");
             assert_eq!(bounded.len(), 1);
             assert_eq!(bounded[0].strategy, "debate");
         }
@@ -920,7 +1007,7 @@ mod tests {
         ];
 
         for seed in 0_u64..32 {
-            let selected = sample(work.clone(), &history, &[], &[], seed, 1);
+            let selected = sample(work.clone(), &history, &[], &[], seed, 1, "literature");
             assert_eq!(selected.len(), 1);
             assert_eq!(selected[0].role, Role::Evolution);
             assert_eq!(selected[0].strategy, "feasibility");
@@ -939,7 +1026,7 @@ mod tests {
         ];
 
         for seed in 0_u64..32 {
-            let selected = sample(work.clone(), &history, &[], &[], seed, 1);
+            let selected = sample(work.clone(), &history, &[], &[], seed, 1, "literature");
             assert_eq!(selected.len(), 1, "the bounded batch cannot grow");
             assert_eq!(selected[0].strategy, "literature");
         }

@@ -79,8 +79,7 @@ pub enum TaskState {
     Cancelled,
     /// Attempted, and the external effect's outcome is unknown after a crash.
     ///
-    /// SPEC §9.2: "An action may have succeeded before the process lost its
-    /// result... mark it uncertain and require review before retrying."
+    /// Terminal: never repeat an external action with an unknown outcome.
     Uncertain,
 }
 

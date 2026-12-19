@@ -87,6 +87,70 @@ pub(crate) fn overview_from_row(r: &sqlx::sqlite::SqliteRow) -> Result<RunOvervi
 }
 
 impl Store {
+    pub(crate) async fn exploration_choice(&self, run: &RunId) -> Result<Option<String>> {
+        Ok(sqlx::query_scalar("SELECT choice FROM scheduler_choices WHERE run_id = ? AND iteration = 0 AND choice_key = 'exploration'")
+            .bind(run.as_str()).fetch_optional(self.pool()).await?)
+    }
+
+    /// Browser sessions never learn from each other or from local runs.
+    pub(crate) async fn exploration_history(&self, run: &RunId) -> Result<Vec<(RunId, String)>> {
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT prior.id, json_extract(g.body,'$.question') FROM runs current
+             JOIN runs prior ON prior.project_id = current.project_id AND prior.id != current.id
+             JOIN goals g ON g.id = prior.goal_id
+             LEFT JOIN run_owners a ON a.run_id = current.id
+             LEFT JOIN run_owners b ON b.run_id = prior.id
+             WHERE current.id = ? AND a.owner_digest IS b.owner_digest
+               AND prior.state IN ('completed','budget-exhausted')
+             ORDER BY prior.updated_at DESC, prior.id LIMIT 16",
+        )
+        .bind(run.as_str())
+        .fetch_all(self.pool())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, question)| (RunId::from_raw(id), question))
+            .collect())
+    }
+
+    /// Take the first trial per strategy, never the best of several draws.
+    pub(crate) async fn root_screens(&self, run: &RunId) -> Result<Vec<(String, Review)>> {
+        let rows: Vec<(String,String)> = sqlx::query_as(
+            "WITH roots AS (
+               SELECT id,strategy,body,attempts,state,
+                      row_number() OVER (PARTITION BY strategy ORDER BY created_at,id) AS position
+               FROM tasks WHERE run_id=?1 AND role='generation' AND strategy IN ('literature','assumptions') AND attempts>0
+             ) SELECT t.strategy,r.body FROM roots t
+               JOIN items i ON i.run_id=?1 AND json_extract(i.body,'$.produced_by')=t.id
+               JOIN reviews r ON r.item_id=i.id AND r.item_hash=i.content_hash AND r.run_id=?1
+               WHERE t.position=1 AND t.attempts=1 AND t.state='completed'
+                 AND json_extract(t.body,'$.actual_cost.model_calls')=1
+                 AND r.strategy IN ('initial','deep_verification') ORDER BY r.created_at,r.id")
+            .bind(run.as_str()).fetch_all(self.pool()).await?;
+        rows.into_iter()
+            .map(|(name, body)| Ok((name, serde_json::from_str(&body)?)))
+            .collect()
+    }
+
+    pub(crate) async fn dispatch_capacity(
+        &self,
+        run: &RunId,
+        rounds: u32,
+        width: u32,
+    ) -> Result<u64> {
+        let (done, partial, pending): (u32, u32, u32) = sqlx::query_as(
+            "SELECT iterations, dispatches_in_iteration,
+              (SELECT COUNT(*) FROM tasks WHERE run_id = runs.id AND state IN ('pending','blocked')
+                AND json_extract(body, '$.reservation.model_calls') > 0)
+             FROM runs WHERE id = ?",
+        )
+        .bind(run.as_str())
+        .fetch_one(self.pool())
+        .await?;
+        Ok((u64::from(rounds.saturating_sub(done)) * u64::from(width))
+            .saturating_sub(u64::from(partial) + u64::from(pending)))
+    }
+
     pub async fn get_run(&self, run_id: &RunId) -> Result<Run> {
         let row = sqlx::query(
             "SELECT id, schema_version, project_id, goal_id, plan_id, state, stop_condition,

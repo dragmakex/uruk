@@ -59,6 +59,93 @@ fn queued(f: &Fixture, proposal: &WorkItem) -> Task {
 }
 
 #[tokio::test]
+async fn first_branch_learns_only_from_same_owner_and_stays_pinned() {
+    use uruk::store::OwnerDigest;
+    let mut f = fixture_owned(MockProvider::new(), BROWSER_TOKEN).await;
+    let template = f.store.get_run(&f.run_id).await.unwrap();
+    let proposal = selected(&f, &[Role::Generation], 1, 0).await.remove(0);
+    let owner = OwnerDigest::from_token(BROWSER_TOKEN);
+    let other = OwnerDigest::from_token("another browser");
+    let original = f.run_id.clone();
+    for index in 0..7 {
+        f.run_id = RunId::new();
+        f.goal.id = GoalId::new();
+        f.goal.run_id = f.run_id.clone();
+        f.goal.question = format!("distinct question {index}");
+        let run = Run {
+            id: f.run_id.clone(),
+            goal_id: f.goal.id.clone(),
+            plan_id: None,
+            ..template.clone()
+        };
+        let identity = if index == 4 { &other } else { &owner };
+        f.store
+            .create_run_owned(&run, &f.goal, identity)
+            .await
+            .unwrap();
+        f.plan = supervisor::build_plan(&f.goal, 0);
+        f.store.insert_plan(&f.plan).await.unwrap();
+        if index >= 4 {
+            let first = selected(&f, &[Role::Generation], 1, 0).await;
+            assert_eq!(
+                first[0].strategy,
+                if index == 4 || index == 6 {
+                    "literature"
+                } else {
+                    "assumptions"
+                }
+            );
+            if index != 5 {
+                continue;
+            }
+        }
+        for strategy in ["literature", "assumptions"] {
+            let mut task = queued(&f, &proposal);
+            task.strategy = strategy.into();
+            f.store.enqueue_task(&task, None).await.unwrap();
+            assert!(f.store.claim_task(&task.id).await.unwrap());
+            let mut candidate = seed_item(&f, strategy).await;
+            candidate.id = ItemId::new();
+            candidate.produced_by = Some(task.id.clone());
+            f.store.insert_item(&candidate).await.unwrap();
+            let mut review = seed_review(&f, &candidate).await;
+            if (strategy == "literature") == (index < 4) {
+                review.id = ReviewId::new();
+                review.verdict = Some(ReviewVerdict::Reject);
+                f.store.insert_review(&review).await.unwrap();
+            }
+            f.store
+                .complete_task(
+                    &task.id,
+                    TaskState::Completed,
+                    vec![candidate.id.0],
+                    CostActual {
+                        model_calls: 1,
+                        ..Default::default()
+                    },
+                    None,
+                )
+                .await
+                .unwrap();
+        }
+        f.store
+            .finish_run(
+                &f.run_id,
+                RunState::Completed,
+                StopCondition::RoundsCompleted,
+            )
+            .await
+            .unwrap();
+    }
+    let pinned = f
+        .store
+        .record_or_replay_choice(&original, 0, "exploration", "unexpected")
+        .await
+        .unwrap();
+    assert_eq!(pinned, "literature-v1");
+}
+
+#[tokio::test]
 async fn unavailable_pair_does_not_stall_other_comparisons() {
     let f = fixture(MockProvider::new()).await;
     for name in ["alpha", "beta", "gamma"] {

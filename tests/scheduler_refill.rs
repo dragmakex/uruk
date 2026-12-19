@@ -481,6 +481,11 @@ async fn final_deliverable_observes_all_ordinary_work_committed() {
         }
     }
     assert!(deliverable.prompt.contains(GENERATED_TITLE));
+    assert!(
+        deliverable
+            .prompt
+            .contains("audit only: no valid screen; exclude from findings")
+    );
     deliverable.release();
 
     let summary = finish(handle).await;

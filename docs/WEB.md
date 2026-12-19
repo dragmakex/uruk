@@ -100,6 +100,36 @@ request field ever names a server filesystem path: files enter web runs
 only through owner-bound uploads (`POST /api/uploads`), stored under a
 server-chosen location that never crosses the wire.
 
+## Autonomous research
+
+The supervisor selects affordable work, including cheaper alternatives to long
+debates. Pending producers hold room for an initial review in both the call
+budget and the round cursor. Failed screens, retries and cancellations can
+leave candidates without a passing review. The report excludes those generated
+candidates from its findings and keeps the underlying records for inspection.
+
+The first generation strategy is pinned in SQLite (`scheduler_choices`, key
+`exploration`) before dispatch. The default is `literature-v1`. A bounded
+Dream-RSI adaptation compares the first completed single-attempt, one-call
+root trial of each strategy when both first trials have an explicit screen.
+Within the same project and owner, it considers the latest 16 completed or
+budget-limited runs, excluding repeated questions and the current question.
+On the four most recent comparable questions, `assumptions-v1` must win more
+screens than literature in both the older pair and the newer holdout pair.
+An invalidating review cancels a pass. A tie, regression or insufficient
+history selects the baseline for the next run. This proxy measures screening
+yield, not scientific accuracy. No model code, prompts or permissions are updated.
+
+An optional alternate route is configured at startup only. Set both
+`URUK_FALLBACK_URL` and `URUK_FALLBACK_MODEL` to authorize sending the same
+research material there, and `URUK_FALLBACK_API_KEY` if needed. No primary
+credential is copied. Leave these unset for single-route operation. After a
+connection failure, HTTP 429 or 502–504 on the primary key cycle, the adapter
+can retry on the alternate, respecting route cooldowns. Permanent request
+errors are not rerouted. When both routes are busy the shared queue waits and
+resumes automatically. A resend is logged within the existing logical call;
+physical requests can incur additional charges. A call cap is not a dollar cap.
+
 ## One run at a time
 
 Every browser shares one model provider, so web runs execute **one at a
