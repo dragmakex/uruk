@@ -379,34 +379,17 @@ pub async fn fixture(provider: MockProvider) -> Fixture {
     fixture_with(provider, |_| {}).await
 }
 
-/// The browser token the web tests present as "this browser". Any 64
-/// lowercase-hex characters form a valid token; tests only need it to be
-/// stable so requests and seeded ownership agree.
-pub const BROWSER_TOKEN: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-
-/// Build a fixture whose run is owned by the browser behind `token`, the
-/// way a web-created run would be.
-pub async fn fixture_owned(provider: MockProvider, token: &str) -> Fixture {
-    let owner = uruk::store::OwnerDigest::from_token(token);
-    build_fixture(provider, Some(&owner), |_| {}).await
-}
-
-/// Build a fixture, adjusting the goal before it is persisted. The run has
-/// no owner record, like a CLI-created run.
+/// Build a fixture, adjusting the goal before it is persisted.
 pub async fn fixture_with(provider: MockProvider, adjust: impl FnOnce(&mut Goal)) -> Fixture {
-    build_fixture(provider, None, adjust).await
+    build_fixture(provider, adjust).await
 }
 
-async fn build_fixture(
-    provider: MockProvider,
-    owner: Option<&uruk::store::OwnerDigest>,
-    adjust: impl FnOnce(&mut Goal),
-) -> Fixture {
+async fn build_fixture(provider: MockProvider, adjust: impl FnOnce(&mut Goal)) -> Fixture {
     let dir = tempfile::tempdir().expect("tempdir");
     let store = Store::open(dir.path().join(".uruk/state.sqlite"))
         .await
         .expect("open store");
-    let (run_id, goal, plan) = seed(&store, dir.path(), owner, adjust).await;
+    let (run_id, goal, plan) = seed(&store, dir.path(), adjust).await;
 
     Fixture {
         store,
@@ -421,7 +404,6 @@ async fn build_fixture(
 async fn seed(
     store: &Store,
     dir: &std::path::Path,
-    owner: Option<&uruk::store::OwnerDigest>,
     adjust: impl FnOnce(&mut Goal),
 ) -> (RunId, Goal, Plan) {
     let run_id = RunId::new();
@@ -477,10 +459,7 @@ async fn seed(
     };
 
     store.ensure_project(&project_id, "test").await.unwrap();
-    match owner {
-        Some(owner) => store.create_run_owned(&run, &goal, owner).await.unwrap(),
-        None => store.create_run(&run, &goal).await.unwrap(),
-    }
+    store.create_run(&run, &goal).await.unwrap();
 
     let plan = supervisor::build_plan(&goal, 0);
     store.insert_plan(&plan).await.unwrap();

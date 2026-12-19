@@ -12,7 +12,7 @@ use time::OffsetDateTime;
 #[serde(rename_all = "kebab-case")]
 pub enum RunState {
     /// Created and waiting its turn on the durable FIFO run queue; no
-    /// work has been scheduled yet (docs/WEB.md "One run at a time").
+    /// work has been scheduled yet (one run at a time).
     Queued,
     Running,
     Completed,

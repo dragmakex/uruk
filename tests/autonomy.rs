@@ -59,7 +59,10 @@ async fn pin_exploration_before_dispatch_even_with_no_history() {
         .record_or_replay_choice(&f.run_id, 0, "exploration", "not pinned")
         .await
         .unwrap();
-    assert_eq!(pinned, "literature-v1");
+    let pin: serde_json::Value = serde_json::from_str(&pinned).unwrap();
+    assert_eq!(pin["schema"], "dream-rsi/1");
+    assert_eq!(pin["decision"], "insufficient_history");
+    assert_eq!(pin["worlds"], serde_json::json!([]));
 }
 
 #[tokio::test]

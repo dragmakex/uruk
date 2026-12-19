@@ -2,12 +2,13 @@
 name = "uruk"
 version = "0.1.0"
 edition = "2024"
+default-run = "urukai"
 rust-version = "1.98"
 description = "Urukai — an autonomous research engine that reports only evidence-backed findings"
 license = "MIT OR Apache-2.0"
 
 [dependencies]
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "signal", "fs", "io-util"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "signal", "fs", "io-util", "io-std"] }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "macros", "migrate"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -29,10 +30,17 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "rus
 pdf_oxide = { version = "0.3", default-features = false, features = ["legacy-crypto"] }
 dom_smoothie = "0.18"
 quick-xml = "0.42"
-# Web API adapter: the product's only frontend surface (docs/WEB.md).
+# Health-only listener for the static distribution site.
 axum = "0.8"
-tower-http = { version = "0.6", features = ["trace", "timeout", "compression-gzip", "request-id", "util"] }
-futures-util = { version = "0.3", default-features = false, features = ["std"] }
+# Optional native bindings; disabled by default so the engine stays dependency-light.
+pyo3 = { version = "0.22", optional = true, features = ["extension-module", "auto-initialize"] }
+napi = { version = "2.16", optional = true, features = ["async", "serde-json"] }
+napi-derive = { version = "2.16", optional = true }
+
+[features]
+default = []
+python = ["dep:pyo3"]
+napi = ["dep:napi", "dep:napi-derive"]
 
 [dev-dependencies]
 tempfile = "3"
@@ -41,9 +49,6 @@ tempfile = "3"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
 # `start_paused` time control for the rate-limiter tests.
 tokio = { version = "1", features = ["test-util"] }
-# `ServiceExt::oneshot` for exercising the web router without a socket.
-tower = { version = "0.5", features = ["util"] }
-http-body-util = "0.1"
 # The report-PDF tests re-extract rendered text through the same parser the
 # ingest tool uses, closing the loop without a second PDF stack.
 pdf_oxide = { version = "0.3", default-features = false, features = ["legacy-crypto"] }

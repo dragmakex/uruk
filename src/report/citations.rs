@@ -1,4 +1,4 @@
-//! Honest structured citation inspection (docs/WEB.md, SPEC §4.3, §11).
+//! Honest structured citation inspection (SPEC §4.3, §11).
 //!
 //! Collects the citations a run has persisted — the synthesis
 //! deliverable's claim citations and the Reflection reviews' observation

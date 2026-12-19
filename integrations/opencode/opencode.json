@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "urukai": {
+        "type": "local",
+        "command": ["/path/to/urukai", "mcp"],
+        "environment": {
+          "URUK_PROVIDER_URL": "{env:URUK_PROVIDER_URL}",
+          "URUK_MODEL": "your-model-id"
+        }
+      }
+    }
+  }
+}

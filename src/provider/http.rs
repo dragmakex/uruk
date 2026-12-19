@@ -74,6 +74,7 @@ pub struct HttpProvider {
     /// schedule it resolves to at request time is one per upstream/account
     /// identity, making each account's limit process-wide.
     rpm: Option<NonZeroU32>,
+    meter: Option<crate::local::Meter>,
     fallback: Option<Arc<HttpProvider>>,
     cooldown: Arc<std::sync::Mutex<Option<tokio::time::Instant>>>,
 }
@@ -151,6 +152,8 @@ impl HttpProvider {
             )));
         }
         let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
             .connect_timeout(Duration::from_secs(CONNECT_TIMEOUT_SECS))
             .timeout(request_timeout)
             .build()
@@ -185,6 +188,7 @@ impl HttpProvider {
             probe_backoff: ProbeBackoff::DEFAULT,
             reasoning_effort: None,
             rpm: None,
+            meter: None,
             fallback: None,
             cooldown: Default::default(),
         })
@@ -339,6 +343,14 @@ impl HttpProvider {
         Ok(self)
     }
 
+    pub(crate) fn with_meter(mut self, meter: crate::local::Meter) -> Self {
+        if let Some(alternate) = &mut self.fallback {
+            Arc::make_mut(alternate).meter = Some(meter.clone());
+        }
+        self.meter = Some(meter);
+        self
+    }
+
     fn gate(&self) -> Arc<UpstreamGate> {
         match &self.fallback {
             None => UpstreamGate::shared(&self.upstream),
@@ -489,6 +501,13 @@ impl HttpProvider {
         mut log: Option<&mut crate::diagnostics::RequestLog>,
         key: Option<&ApiKey>,
     ) -> std::result::Result<ChatResponse, SendError> {
+        let limited;
+        let body = if let Some(meter) = &self.meter {
+            limited = meter.authorize(body).await.map_err(SendError::Permanent)?;
+            &limited
+        } else {
+            body
+        };
         let mut req = self.client.post(url).json(body);
         if let Some(key) = key {
             req = req.bearer_auth(key.secret());

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "urukai": {
+      "type": "stdio",
+      "command": "/path/to/urukai",
+      "args": ["mcp"],
+      "env": {
+        "URUK_MODEL": "your-model-id"
+      }
+    }
+  }
+}

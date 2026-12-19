@@ -8,11 +8,14 @@
 <h1 align="center">Urukai</h1>
 
 <p align="center">
-  An autonomous research engine that runs on your machine and shows its work.
+  A local, autonomous research engine for agents. Runs in your terminal,
+  reports only evidence-backed findings, and stays on your machine.
 </p>
 
 <p align="center">
   <a href="#get-started"><strong>Get started</strong></a>
+  &nbsp;&nbsp;·&nbsp;&nbsp;
+  <a href="#use-it-from-any-agent">Agents</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="#documentation">Documentation</a>
 </p>
@@ -20,60 +23,84 @@
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/landing-dark.webp">
-  <img src="docs/assets/readme/landing-light.webp" alt="The Urukai home screen. A Supervisor stands at the centre of six specialist agents: Generation, Reflection, Ranking, Proximity, Evolution and Meta-review." width="100%">
+  <img src="docs/assets/readme/landing-light.webp" alt="A Supervisor stands at the centre of six specialist agents: Generation, Reflection, Ranking, Proximity, Evolution and Meta-review." width="100%">
 </picture>
 </p>
 
-Give Urukai a research goal. A Supervisor and six specialist agents draft
-hypotheses, review them, and rank them in a tournament. You watch it happen,
-then read a report built from the records the run kept.
+Give Urukai a research question. A deterministic supervisor coordinates six
+specialist roles that draft hypotheses, screen and review them, rank them in a
+tournament, and write a report from the records the run kept. There is no
+server, no account and no hosted console: one SQLite file, one binary, and the
+model endpoint you already have.
 
-## What you can do
+## What it does
 
-**Start from a question.** Describe the goal, attach files or links, and set a
-budget. That is the whole setup.
+**Runs by itself.** After `start` there is no approval step. The supervisor
+narrowed exploration to fit the remaining budget, protected the reviews and the
+final report, and queued around temporary capacity limits. You can pause,
+resume or cancel at any time.
 
-**Watch the work.** The live view shows which agent is active, what it
-recorded, and which candidates lead as comparisons come in.
+**Reports you can check.** Every claim carries its provenance: which source
+supports it, what was read, and what remains unknown. Exports are Markdown,
+PDF, and structured JSON, built from stored records without calling a model.
 
-**Read a report you can check.** Each run explains its leading ideas: how they
-work, what trying them would involve, and what to read. Download it as
-Markdown, PDF, or structured JSON.
+**Knows what it read.** Each source is recorded as full text, abstract only,
+metadata only, or unavailable — and the report repeats it.
 
-**Inspect every source.** The library lists what each run read, passage by
-passage, and says when a source was abstract-only or could not be read.
+**Stops on budget.** Logical model calls, physical requests, tokens, a
+micro-USD ceiling and a wall-clock deadline are all enforced before each
+request. Everything already recorded stays exported, labelled partial.
 
-## You set the limits
+## Get started
 
-One form defines a run: the goal, how candidates are compared, the budget, and
-the sources. Network retrieval and literature search stay off until you turn
-them on.
+You need the `urukai` binary (or Rust, pinned in `rust-toolchain.toml`) and an
+OpenAI-compatible model endpoint such as Ollama.
 
-<p align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/run-specification-dark.webp">
-  <img src="docs/assets/readme/run-specification-light.webp" alt="The run specification form, with sections for the research goal, ranking, guidance, budget, sources and network grants." width="100%">
-</picture>
-</p>
+Point Urukai at a model in the environment you start it from:
 
-## Autonomous runs
+```sh
+export URUK_PROVIDER_URL=http://localhost:11434/v1
+export URUK_MODEL=qwen3.5:9b
+```
 
-After launch there is no confirmation step. The supervisor narrows exploration
-when a branch and its initial screen cannot both fit the remaining calls and
-rounds. It keeps the original question, permissions and report reserve. A failed
-screen leaves a record, not a finding. You can still cancel a run.
+Then run research from any directory; state lives in `./.uruk`:
 
-Temporary capacity limits queue the work. Recovery resumes automatically;
-restarting the service reopens the durable queue. Unknown external actions are
-not repeated. [Routing and policy selection](docs/WEB.md#autonomous-research)
-explain the optional alternate connection and how prior runs influence new ones.
+```sh
+urukai start --question "Which mechanisms explain this anomaly?" \
+             --depth high --max-calls 60
+# {"run_id":"run_...","state":"queued",...}
+
+urukai status  run_...      # progress, usage, controls
+urukai pause   run_...      # stop new model requests
+urukai resume  run_...      # continue within the same limits
+urukai result  run_...      # the report and its artifact directory
+```
+
+Everything prints JSON, so scripts and agents consume it directly. `urukai
+recover` resumes runs interrupted by a crash without overriding deliberate
+pauses.
+
+## The five depths
+
+| Depth | Breadth | Rounds | Debate turns | Acquisitions |
+| --- | --- | --- | --- | --- |
+| `low` | 2 | 6 | 1 | 2 |
+| `medium` | 3 | 12 | 2 | 4 |
+| `high` | 4 | 24 | 3 | 8 |
+| `extra-high` | 6 | 48 | 5 | 16 |
+| `max` | 8 | 128 | 8 | 32 |
+
+Depth sets how widely the run explores and how much review pressure each idea
+receives. It never raises your hard limits: `--max-calls`, `--max-requests`,
+`--max-tokens`, `--max-micro-usd` and `--deadline-seconds` are enforced
+whatever the depth. Host-side ceilings (`URUK_MAX_CALLS` and friends) bound
+what any run in this project may request.
 
 ## How a run works
 
 A run is a loop, not a pipeline. The Supervisor reads the current records and
 picks the next useful work. Each result is committed before it can influence
-anything else, and feedback from Meta-review reaches later prompts. Up to four
-tasks run in parallel.
+anything else, and feedback from Meta-review reaches later prompts.
 
 | Role | What it does |
 | --- | --- |
@@ -85,42 +112,43 @@ tasks run in parallel.
 | Evolution | Refines reviewed ideas into new, linked candidates |
 | Meta-review | Summarises recurring critiques and writes the final overview |
 
-A run ends when its rounds or model calls are spent, when no useful work
-remains, or when you stop it. Stopping keeps everything recorded so far and
+A run ends when its rounds, calls or budget are spent, when no useful work
+remains, or when you cancel it. Stopping keeps everything recorded so far and
 still exports a report, labelled partial.
+
+The exploration policy is [Dream-RSI](docs/DREAM.md): each finished run
+records a world, and the next run's branching policy is revised against that
+frozen history — no background trainer, no manual promotion, and policy
+parameters only, never historical text injected into prompts.
 
 The architecture follows Gottweis et al.,
 [Towards an AI co-scientist](https://arxiv.org/abs/2502.18864) (2025) and
 [Accelerating scientific discovery with Co-Scientist](https://doi.org/10.1038/s41586-026-10644-y)
 (2026). The Rust runtime and the evidence provenance model are Urukai's own.
 
-## Get started
+## Use it from any agent
 
-You need Rust (the toolchain is pinned in `rust-toolchain.toml`),
-[Bun](https://bun.sh), and an OpenAI-compatible model endpoint such as Ollama.
-
-Point Urukai at a model with a `.env` file in the directory you start the
-engine from:
+Urukai speaks MCP over stdio, so hosts drive research as tools:
 
 ```sh
-URUK_PROVIDER_URL=http://localhost:11434/v1
-URUK_MODEL=qwen3.5:9b
+urukai mcp    # urukai_start, urukai_status, urukai_pause,
+              # urukai_resume, urukai_cancel, urukai_result
 ```
 
-Then start the engine and the app:
+Ready-made configurations for Hermes, Codex, Claude Code, OpenCode, Pi and
+custom clients live in [`integrations/`](integrations/README.md), with a
+real-client probe and a no-network fixture under
+[`integrations/tests/`](integrations/tests/README.md).
+[`docs/AGENT_INTEGRATIONS.md`](docs/AGENT_INTEGRATIONS.md) is the normative
+contract.
+
+The same actions are available as a Rust API (`uruk::local::Engine`) and as
+optional native bindings:
 
 ```sh
-cargo run --release -- serve              # the engine, on 127.0.0.1:7913
-cd web && bun install && bun run dev      # the app, in a second terminal
+cargo build --release --features python   # import urukai
+cargo build --release --features napi     # require('urukai')
 ```
-
-Open <http://localhost:3000> and choose **Start research**.
-
-No model yet? Skip the `.env` file. Runs complete against an offline stand-in
-that analyses nothing and says so in the report.
-
-API keys, key pools, request pacing and timeouts are covered in the
-[engine reference](docs/ENGINE.md#configure-a-model).
 
 ## What a run produces
 
@@ -137,42 +165,24 @@ API keys, key pools, request pacing and timeouts are covered in the
   artifacts/         transcripts, logs and outputs, per task
 ```
 
-Reports are built from stored records, so exporting one never calls a model.
-
 ## Careful by default
 
-**Local first.** The engine binds to `127.0.0.1`. A browser is identified by
-one anonymous cookie, and there are no accounts.
+**Local first.** State is one SQLite file under `./.uruk`, mode 0700. No
+listener, no cookie, no accounts. The only network traffic is the model
+endpoint you configured, plus literature search when you explicitly enable it
+(`--search` with `URUK_ALLOW_SEARCH=1`).
 
-**Offline unless you say otherwise.** Supplied links are fetched only with the
-network grant. Literature search is a separate grant, and every query it sends
-is printed in the report.
+**Permissioned inputs.** Hosted files are read only through an explicit
+`URUK_INPUT_DIR` allowlist; the path is canonicalized and enforced at the
+boundary. Permissions are recorded in the manifest.
 
-**Honest about what was read.** Each source is recorded as full text, abstract
-only, metadata only, or unavailable, and the report repeats it.
+**Honest about uncertainty.** Screened-out candidates never enter findings;
+they stay in the audit trail. Ranking is Elo ordering under one rubric, never
+a probability.
 
-**Ranking is not proof.** Elo orders candidates under one rubric. It is never
-presented as a probability or as confirmation.
-
-**Durable.** A task's records and its budget commit together, so a crash or
-restart resumes without duplicates.
-
-Before you expose Urukai beyond your own machine, read
-[Security](docs/WEB.md#security-read-this-first).
-
-## Use it from code
-
-Every screen is backed by a JSON API, so another program can drive a run.
-
-```sh
-curl -c jar -b jar -X POST localhost:7913/api/runs \
-     -H 'content-type: application/json' \
-     -d '{"goal": "Find competing explanations for this anomaly"}'
-curl -b jar localhost:7913/api/runs/<id>/report
-```
-
-The cookie jar is the identity: a client sees only the runs it started. The
-full surface is in [API surface](docs/WEB.md#api-surface).
+**Durable.** A task's records and its budget commit together, so a crash
+resumes without duplicates. Interrupted runs are recovered, not silently
+dropped.
 
 ## Develop
 
@@ -180,36 +190,37 @@ full surface is in [API surface](docs/WEB.md#api-surface).
 cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked          # no network, no API key, no paid model
-cd web && bun run check      # lint, typecheck, tests, build
+cd web && bun run check      # the landing page: lint, typecheck, tests, build
 ```
 
-The engine is Rust with SQLite. The app is Next.js and React. Tests that need
-an OS sandbox skip themselves where none is available.
-
 ```
-src/records/   data contracts
-src/store/     SQLite persistence and the single write path
-src/agents/    the roles, their typed outputs, and the Supervisor
-src/prompts/   versioned prompt templates (assets in prompts/)
-src/provider/  the OpenAI-compatible adapter
-src/runtime/   scheduler, limits, executor
-src/search/    passages, connectors, deduplication, rank fusion
-src/tools/     ingestion, PDF and HTML extraction, contained execution
-src/report/    deterministic export
-src/web/       the HTTP API
-web/           the Next.js app
+src/records/    data contracts
+src/store/      SQLite persistence and the single write path
+src/agents/     the roles, their typed outputs, and the Supervisor
+src/prompts/    versioned prompt templates (assets in prompts/)
+src/provider/   the OpenAI-compatible adapter
+src/runtime/    scheduler, limits, executor
+src/search/     passages, connectors, deduplication, rank fusion
+src/tools/      ingestion, PDF and HTML extraction
+src/report/     deterministic export
+src/local/      the local engine: CLI actions, MCP, metering, workers
+src/bindings/   optional Python and Node native modules
+src/bin/        the urukai executable
+web/            the static landing page
+integrations/   per-host agent configurations and probes
 ```
 
 ## Documentation
 
 | Guide | Covers |
 | --- | --- |
-| [Web app and API](docs/WEB.md) | Security, the run queue, the API surface, deployment |
+| [Agent integrations](docs/AGENT_INTEGRATIONS.md) | The MCP tool contract and every host |
 | [Engine reference](docs/ENGINE.md) | Model configuration, guarantees, verification runs |
 | [Specification](docs/SPEC.md) | The full design |
+| [Dream-RSI policy](docs/DREAM.md) | Exploration-policy revision between runs |
 | [Literature discovery](docs/LITERATURE.md) | Query planning, deduplication, ranking |
 | [Diagnostics](docs/DIAGNOSTICS.md) | Request logs and operator queries |
-| [Frontend](web/README.md) | Commands, layout, accessibility, testing |
+| [Landing page](web/README.md) | Commands, layout, accessibility, testing |
 
 The name joins Uruk, the city of Gilgamesh, where writing and record-keeping
 began, with AI.

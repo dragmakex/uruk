@@ -12,3 +12,6 @@ web/.mobile-check*
 
 # Local agent cache; never commit (see .hermes/).
 /.hermes/
+
+# Python bytecode from the integration fixtures
+**/__pycache__/

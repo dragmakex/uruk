@@ -136,7 +136,6 @@ fn sample(
     reviews: &[Review],
     seed: u64,
     limit: usize,
-    first_strategy: &str,
 ) -> Vec<WorkItem> {
     let (mut tools, proposals): (Vec<_>, Vec<_>) =
         proposals.into_iter().partition(|w| w.role == Role::Tool);
@@ -155,15 +154,7 @@ fn sample(
 
     // Give each eligible stage a first opportunity before stochastic repeats.
     // These checkpoints use existing slots, not extra calls.
-    let mut required = reserve_checkpoint(
-        &mut proposals,
-        !has_generation,
-        Role::Generation,
-        Some(first_strategy),
-    );
-    if required.is_empty() {
-        required = reserve_checkpoint(&mut proposals, !has_generation, Role::Generation, None);
-    }
+    let mut required = reserve_checkpoint(&mut proposals, !has_generation, Role::Generation, None);
     required.extend(feedback);
     for (role, strategy) in [
         (Role::Ranking, None),
@@ -230,6 +221,18 @@ fn sample(
             (draw, work)
         })
         .collect();
+    // Sampling decides when the producer lane wins a slot; Dream decides
+    // which producer gets that slot. Carry the slot priority into the queue.
+    let producer = |w: &WorkItem| matches!(w.role, Role::Generation | Role::Evolution);
+    let mut slots: Vec<_> = draws
+        .iter()
+        .filter(|(_, w)| producer(w))
+        .map(|(_, w)| w.priority)
+        .collect();
+    slots.sort_by(|a, b| b.total_cmp(a));
+    for ((_, w), priority) in draws.iter_mut().filter(|(_, w)| producer(w)).zip(slots) {
+        w.priority = priority;
+    }
     draws.sort_by(|a, b| b.1.priority.total_cmp(&a.1.priority));
     tools.extend(required.into_iter().take(required_slots));
     tools.extend(draws.into_iter().take(sampled_limit).map(|(_, w)| w));
@@ -248,6 +251,9 @@ pub(crate) async fn select(
     mut dispatches: u64,
 ) -> Result<Vec<WorkItem>> {
     weights.validate()?;
+    if run_id != &goal.run_id || run_id != &plan.run_id {
+        return Err(crate::Error::validation("supervisor run identity mismatch"));
+    }
     let enabled = |role: Role| plan.roles.iter().any(|r| r == role.as_str());
     let (items, tasks, reviews, sources, edges, decisions, versions) = tokio::try_join!(
         store.list_items(run_id),
@@ -258,6 +264,11 @@ pub(crate) async fn select(
         store.list_decisions(run_id),
         store.evidence_versions(run_id),
     )?;
+    let hashes: BTreeMap<_, _> = items.iter().map(|i| (&i.id, &i.content_hash)).collect();
+    let reviews: Vec<_> = reviews
+        .into_iter()
+        .filter(|r| hashes.get(&r.item_id).copied() == Some(&r.item_hash))
+        .collect();
     let ledger = Ledger(&tasks);
     let mut candidates = Vec::new();
     for item in &items {
@@ -595,7 +606,7 @@ pub(crate) async fn select(
         }
     }
     if enabled(Role::Evolution) && slots > 0 {
-        for (parent, _) in ranked.iter().take(width) {
+        for (parent, _) in &ranked {
             for strategy in [
                 "feasibility",
                 "analogy",
@@ -654,7 +665,7 @@ pub(crate) async fn select(
                     inputs,
                     weights.generation,
                     format!(
-                        "{strategy}: refine top-ranked parent {} without changing it",
+                        "{strategy}: refine screened parent {} without changing it",
                         parent.id
                     ),
                 ));
@@ -711,7 +722,8 @@ pub(crate) async fn select(
     );
     let mut seed = [0; 8];
     seed.copy_from_slice(&seed_bytes[..8]);
-    let first_strategy = super::exploration::first_strategy(store, goal).await?;
+    let serial =
+        super::exploration::prioritize(store, goal, &mut work, &tasks, &items, &reviews).await?;
     let mut selected = sample(
         work,
         &tasks,
@@ -719,7 +731,6 @@ pub(crate) async fn select(
         &reviews,
         u64::from_le_bytes(seed),
         usize::MAX,
-        first_strategy,
     );
     // A branch needs a dispatch and a call for its screen in addition
     // to the producer's own worst-case cost. Protect that headroom until
@@ -752,7 +763,7 @@ pub(crate) async fn select(
             1
         }
     });
-    let mut remaining = slots;
+    let mut remaining = if serial { slots.min(1) } else { slots };
     let mut model_count = 0;
     let mut affordable = Vec::new();
     for mut w in selected {
@@ -840,7 +851,7 @@ mod tests {
             WorkItem::new(Role::Ranking, "pairwise", vec![], 1.0, "compare".into()),
         ];
         for seed in 0..32 {
-            let selected = sample(work.clone(), &history, &[], &[], seed, 1, "literature");
+            let selected = sample(work.clone(), &history, &[], &[], seed, 1);
             assert_eq!(selected[0].role, Role::Ranking, "seed {seed}");
         }
     }
@@ -877,15 +888,7 @@ mod tests {
             .collect::<Vec<_>>()
         };
         for seed in 0_u64..32 {
-            let selected = sample(
-                work.clone(),
-                &history,
-                &[],
-                &[],
-                seed,
-                usize::MAX,
-                "literature",
-            );
+            let selected = sample(work.clone(), &history, &[], &[], seed, usize::MAX);
             let feedback = selected
                 .iter()
                 .find(|work| work.role == Role::MetaReview && work.strategy == "synthesize")
@@ -898,7 +901,7 @@ mod tests {
                 "feedback lost dispatch priority for seed {seed}: {selected:?}"
             );
 
-            let bounded = sample(work.clone(), &history, &[], &[], seed, 1, "literature");
+            let bounded = sample(work.clone(), &history, &[], &[], seed, 1);
             assert_eq!(
                 bounded
                     .iter()
@@ -948,15 +951,7 @@ mod tests {
         ];
 
         for seed in 0_u64..32 {
-            let selected = sample(
-                work.clone(),
-                &history,
-                &[],
-                &[],
-                seed,
-                usize::MAX,
-                "literature",
-            );
+            let selected = sample(work.clone(), &history, &[], &[], seed, usize::MAX);
             let debate = selected
                 .iter()
                 .find(|work| work.strategy == "debate")
@@ -970,7 +965,7 @@ mod tests {
                 "fresh debate must outrank repeat literature for seed {seed}"
             );
 
-            let bounded = sample(work.clone(), &history, &[], &[], seed, 1, "literature");
+            let bounded = sample(work.clone(), &history, &[], &[], seed, 1);
             assert_eq!(bounded.len(), 1);
             assert_eq!(bounded[0].strategy, "debate");
         }
@@ -1007,7 +1002,7 @@ mod tests {
         ];
 
         for seed in 0_u64..32 {
-            let selected = sample(work.clone(), &history, &[], &[], seed, 1, "literature");
+            let selected = sample(work.clone(), &history, &[], &[], seed, 1);
             assert_eq!(selected.len(), 1);
             assert_eq!(selected[0].role, Role::Evolution);
             assert_eq!(selected[0].strategy, "feasibility");
@@ -1026,7 +1021,7 @@ mod tests {
         ];
 
         for seed in 0_u64..32 {
-            let selected = sample(work.clone(), &history, &[], &[], seed, 1, "literature");
+            let selected = sample(work.clone(), &history, &[], &[], seed, 1);
             assert_eq!(selected.len(), 1, "the bounded batch cannot grow");
             assert_eq!(selected[0].strategy, "literature");
         }

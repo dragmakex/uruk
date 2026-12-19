@@ -8,10 +8,7 @@ use crate::{Result, store::Store};
 mod tests;
 use axum::http::HeaderMap;
 use serde_json::{Value, json};
-use std::{
-    sync::{Arc, Mutex},
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 pub(crate) const BODY_LIMIT: usize = 1024 * 1024;
 
@@ -161,27 +158,6 @@ impl Redactor {
             collect(&value, &mut self.0, false);
         }
     }
-    pub fn from_headers(headers: &HeaderMap) -> Self {
-        let mut secrets = Vec::new();
-        for (key, value) in headers {
-            if sensitive(key.as_str())
-                && let Ok(value) = value.to_str()
-            {
-                secrets.push(value.to_owned());
-                if let Some(token) = value.strip_prefix("Bearer ") {
-                    secrets.push(token.to_owned());
-                }
-                if key == "cookie" {
-                    secrets.extend(
-                        value.split(';').filter_map(|part| {
-                            part.trim().split_once('=').map(|(_, v)| v.to_owned())
-                        }),
-                    );
-                }
-            }
-        }
-        Self(secrets)
-    }
     pub fn text(&self, text: &str) -> String {
         let mut output = text.to_owned();
         for secret in &self.0 {
@@ -294,13 +270,6 @@ impl Capture {
         json!({"body":body,"bytes":self.total,"captured_bytes":self.bytes.len(),"truncated":truncated,"complete":self.complete,"read_error":self.error.as_ref().map(|e|redactor.text(e))})
     }
 }
-pub(crate) type SharedCapture = Arc<Mutex<Capture>>;
-pub(crate) fn capture_lock(capture: &SharedCapture) -> std::sync::MutexGuard<'_, Capture> {
-    capture
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
 pub(crate) fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
     let mut parts = vec![error.to_string()];
     let mut source = error.source();

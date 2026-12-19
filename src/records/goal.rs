@@ -187,7 +187,7 @@ pub enum StopCondition {
     Cancelled,
     /// The start request that created the run never finished preparing
     /// it (the server or the request died first), so it was never
-    /// executed (docs/WEB.md "One run at a time").
+    /// executed (one run at a time).
     StartIncomplete,
 }
 
