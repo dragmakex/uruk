@@ -679,7 +679,7 @@ pub async fn run_snapshot(store: &Store, run_id: &RunId) -> Result<RunSnapshot> 
                 .status
                 .filter(|q| matches!(q.state, QueueState::Preparing | QueueState::Queued))
             {
-                Some(q) => queue_eta_seconds(&store, q.ahead.saturating_add(1)).await,
+                Some(q) => queue_eta_seconds(store, q.ahead.saturating_add(1)).await,
                 None => None,
             },
         },

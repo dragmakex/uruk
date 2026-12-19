@@ -620,19 +620,3 @@ pub(crate) async fn store_artifact(
         created_at: OffsetDateTime::now_utc(),
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn link(relation: EvidenceRelation) -> EvidenceLink {
-        EvidenceLink {
-            evidence_id: EvidenceId::new(),
-            item_id: ItemId::from_raw("item_x"),
-            claim: "c".into(),
-            relation,
-            justification: "j".into(),
-            limits: None,
-        }
-    }
-}

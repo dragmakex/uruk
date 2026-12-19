@@ -136,23 +136,3 @@ impl Disposition {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn item() -> ItemId {
-        ItemId::from_raw("item_x")
-    }
-
-    fn link(relation: EvidenceRelation) -> EvidenceLink {
-        EvidenceLink {
-            evidence_id: EvidenceId::new(),
-            item_id: item(),
-            claim: "the claim".into(),
-            relation,
-            justification: "because".into(),
-            limits: None,
-        }
-    }
-}

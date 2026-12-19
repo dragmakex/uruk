@@ -393,7 +393,7 @@ async fn reused_acquisition_is_a_prerequisite_and_failed_search_is_not_complete_
     let mut tasks = vec![discovery, acquisition];
     let status = search::targeted_search_status(
         &tasks,
-        &[audit.clone()],
+        std::slice::from_ref(&audit),
         &item.id,
         &f.goal.id,
         "full_review",
@@ -404,7 +404,7 @@ async fn reused_acquisition_is_a_prerequisite_and_failed_search_is_not_complete_
     tasks[1].state = TaskState::Completed;
     let status = search::targeted_search_status(
         &tasks,
-        &[audit.clone()],
+        std::slice::from_ref(&audit),
         &item.id,
         &f.goal.id,
         "full_review",
