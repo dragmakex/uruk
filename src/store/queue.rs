@@ -408,7 +408,7 @@ impl Store {
         let conn = guard.conn();
         super::writes::insert_run_and_goal_in_tx(conn, run, goal).await?;
         if let Some(owner) = owner {
-            super::owners::insert_owner_in_tx(conn, &run.id, owner).await?;
+            super::owner::insert_owner_in_tx(conn, &run.id, owner).await?;
         }
         enqueue_in_tx(conn, &run.id, QueueState::Preparing).await?;
         let entry = live_entry(conn, &run.id)

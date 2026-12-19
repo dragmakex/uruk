@@ -1,0 +1,14 @@
+# Codex stores MCP servers in $CODEX_HOME/config.toml (default ~/.codex/config.toml).
+# Prefer `codex mcp add urukai -- /path/to/urukai mcp`; this snippet shows the
+# resulting entry. The env table takes literal values — keep secrets in the
+# shell environment you launch Codex from (export URUK_*), never in this file.
+
+[mcp_servers.urukai]
+command = "/path/to/urukai"
+args = ["mcp"]
+
+[mcp_servers.urukai.env]
+URUK_MODEL = "your-model-id"
+
+# With an explicit project directory:
+#   args = ["--project", "/home/you/research", "mcp"]

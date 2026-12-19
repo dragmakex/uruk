@@ -1,4 +1,4 @@
-//! The durable FIFO run queue in SQLite (docs/WEB.md "One run at a time").
+//! The durable FIFO run queue in SQLite (SPEC: one run at a time).
 //!
 //! The queue is a dedicated sequence, not a timestamp order: a run's place
 //! is the order in which it was enqueued, whatever its clock says. Every
@@ -770,7 +770,7 @@ async fn running_tasks_orphaned_by_a_crash_after_a_stop_are_settled() {
     );
 }
 
-// --- round-robin fairness between owners (docs/WEB.md "Taking turns") ---
+// --- round-robin fairness between owners ---
 
 fn owner(name: char) -> uruk::store::OwnerDigest {
     uruk::store::OwnerDigest::from_token(&name.to_string().repeat(64))

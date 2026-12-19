@@ -1,17 +1,21 @@
 //! Acceptance tests for the web-only command surface.
 //!
-//! The browser is the only frontend: `uruk serve` is the sole command the
-//! binary accepts. Research operations (starting and stopping runs,
-//! reports, passage search) live in the web API (`src/web`, docs/WEB.md).
+//! The local CLI is the only frontend. Research operations (starting and
+//! stopping runs, reports) are `urukai` subcommands over `src/local`.
 //! These tests run the compiled binary itself, so they pin the contract a
 //! user actually sees, not an internal parser type.
 
-use std::io::{Read as _, Write as _};
+use std::io::Read as _;
 use std::net::{TcpListener, TcpStream};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-fn uruk() -> Command {
+fn urukai() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_urukai"))
+}
+
+/// The static distribution site's health-only probe binary.
+fn health_probe() -> Command {
     Command::new(env!("CARGO_BIN_EXE_uruk"))
 }
 
@@ -19,21 +23,26 @@ fn uruk() -> Command {
 /// existed (`list`, `inspect`, `export`, `search`, `passage`) are pinned
 /// alongside the removed ones so none of them can quietly appear later.
 const REMOVED_COMMANDS: &[&str] = &[
-    "run", "status", "list", "inspect", "stop", "resume", "revise", "feedback", "approve", "deny",
-    "export", "search", "passage", "passages", "report", "prompts",
+    "run", "inspect", "stop", "revise", "feedback", "approve", "deny", "export", "search",
+    "passage", "passages", "report", "prompts",
 ];
 
 #[test]
-fn help_offers_serve_and_no_removed_command() {
-    let out = uruk().arg("--help").output().expect("run uruk --help");
+fn help_offers_the_local_surface_and_no_removed_command() {
+    let out = urukai().arg("--help").output().expect("run urukai --help");
     assert!(out.status.success(), "--help must succeed");
     let help = String::from_utf8(out.stdout).expect("utf-8 help text");
 
-    assert!(help.contains("serve"), "help must offer serve:\n{help}");
+    for offered in [
+        "start", "status", "pause", "resume", "cancel", "result", "list", "recover", "mcp",
+    ] {
+        let as_subcommand = format!("\n  {offered}");
+        assert!(
+            help.contains(&as_subcommand),
+            "help must offer `{offered}`:\n{help}"
+        );
+    }
     for removed in REMOVED_COMMANDS {
-        // A removed command must not be offered as a subcommand. `serve`'s
-        // own description may mention nouns like "serve the web API", so
-        // match the indented subcommand-list form clap prints.
         let as_subcommand = format!("\n  {removed}");
         assert!(
             !help.contains(&as_subcommand),
@@ -46,7 +55,7 @@ fn help_offers_serve_and_no_removed_command() {
 fn removed_commands_fail_to_parse_and_touch_no_state() {
     for removed in REMOVED_COMMANDS {
         let dir = tempfile::tempdir().expect("tempdir");
-        let out = uruk()
+        let out = urukai()
             .args(["--project", dir.path().to_str().expect("utf-8 path")])
             .arg(removed)
             .output()
@@ -71,46 +80,13 @@ fn removed_commands_fail_to_parse_and_touch_no_state() {
 
 #[test]
 fn no_command_is_a_usage_error() {
-    let out = uruk().output().expect("run uruk");
+    let out = urukai().output().expect("run uruk");
     assert_eq!(out.status.code(), Some(2), "bare `uruk` must print usage");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("Usage"), "expected usage text:\n{stderr}");
 }
-
-#[test]
-fn serve_rejects_a_malformed_bind_address() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let out = uruk()
-        .args(["--project", dir.path().to_str().expect("utf-8 path")])
-        .args(["serve", "--bind", "not-an-address"])
-        .output()
-        .expect("run uruk serve");
-
-    assert_eq!(
-        out.status.code(),
-        Some(1),
-        "a bad bind address is a runtime validation error, not a parse error"
-    );
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("bad --bind address"),
-        "expected the bind validation message, got:\n{stderr}"
-    );
-}
-
-/// Kill the server on drop so a failing assertion never leaks the process.
-struct ServeGuard(Child);
-
-impl Drop for ServeGuard {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
 #[test]
 fn serve_starts_and_answers_health() {
-    let dir = tempfile::tempdir().expect("tempdir");
     // Reserve a free port, then hand it to the server. The tiny window
     // between drop and bind is acceptable for a local test.
     let port = TcpListener::bind("127.0.0.1:0")
@@ -120,14 +96,13 @@ fn serve_starts_and_answers_health() {
         .port();
     let bind = format!("127.0.0.1:{port}");
 
-    let child = uruk()
-        .args(["--project", dir.path().to_str().expect("utf-8 path")])
+    let child = health_probe()
         .args(["serve", "--bind", &bind])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .expect("spawn uruk serve");
-    let _guard = ServeGuard(child);
+        .expect("spawn the health probe");
+    let _guard = child;
 
     let response =
         get_health(&bind, Duration::from_secs(30)).expect("serve must answer /api/health");
@@ -148,14 +123,14 @@ fn get_health(addr: &str, timeout: Duration) -> Option<String> {
         if let Ok(mut stream) = TcpStream::connect(addr) {
             let request =
                 format!("GET /api/health HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
-            if stream.write_all(request.as_bytes()).is_ok() {
+            if std::io::Write::write_all(&mut stream, request.as_bytes()).is_ok() {
                 let mut response = String::new();
                 if stream.read_to_string(&mut response).is_ok() && !response.is_empty() {
                     return Some(response);
                 }
             }
         }
-        std::thread::sleep(Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(50));
     }
     None
 }

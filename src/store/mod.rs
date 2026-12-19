@@ -6,7 +6,7 @@
 
 mod judgements;
 mod lock;
-mod owners;
+mod owner;
 mod passages;
 mod proximity;
 mod queries;
@@ -16,11 +16,11 @@ mod search;
 mod tasks;
 #[cfg(test)]
 mod tests;
-mod uploads;
 mod writes;
+pub(crate) use writes::insert_run_and_goal_in_tx;
 
 pub use lock::ProjectLock;
-pub use owners::{OwnerDigest, SourceFilter};
+pub use owner::OwnerDigest;
 pub use passages::{OwnedPassageHit, PassageHit, StoredPassage, sanitize_match_query};
 pub use proximity::{ProximityBatch, ProximityEdge};
 pub use queries::{ItemSummary, RunOverview};
@@ -30,7 +30,6 @@ pub use run_panels::{
 };
 pub use search::StoredWork;
 pub use tasks::{BudgetUsage, ReasoningPreview, ReasoningTrace};
-pub use uploads::Upload;
 pub use writes::{RecordBatch, RunCancelled};
 
 use crate::records::RunId;
@@ -39,6 +38,7 @@ use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
@@ -98,8 +98,8 @@ impl Store {
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from("."));
 
-        let opts = SqliteConnectOptions::from_str(&format!("sqlite://{}", absolute.display()))
-            .map_err(Error::Storage)?
+        let opts = SqliteConnectOptions::new()
+            .filename(&absolute)
             .create_if_missing(true)
             // WAL keeps readers (API snapshots, SSE) from blocking the
             // scheduler.

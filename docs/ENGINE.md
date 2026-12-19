@@ -1,14 +1,16 @@
 # Engine reference
 
 Operator-level detail for the Urukai engine: how it talks to a model and what
-it guarantees. The web app, its API and deployment are covered in
-[WEB.md](WEB.md). The full design is in [SPEC.md](SPEC.md).
+it guarantees. The agent-tool surface is covered in
+[AGENT_INTEGRATIONS.md](AGENT_INTEGRATIONS.md). The full design is in
+[SPEC.md](SPEC.md).
 
 ## Configure a model
 
-Any OpenAI-compatible `/chat/completions` endpoint works. Put the settings in
-a `.env` file in the project directory (it is git-ignored) and `uruk serve`
-reads them at startup. A variable exported in the shell overrides the file.
+Any OpenAI-compatible `/chat/completions` endpoint works. Export the settings
+in the environment you launch `urukai` from, or put them in a `.env` file in
+the project directory (git-ignored). A variable exported in the shell
+overrides the file.
 
 ```sh
 # .env
@@ -67,7 +69,7 @@ completions need longer. Stop cancels both requests and waits.
 
 ### Request diagnostics
 
-Incoming API requests and each physical model attempt are recorded in SQLite's
+Each physical model attempt is recorded in SQLite's
 `request_logs`, including errors, retries, timings, and redacted request and
 response bodies. See [DIAGNOSTICS.md](DIAGNOSTICS.md) for operator queries,
 privacy boundaries, streaming behavior, and capture limits.
@@ -173,25 +175,16 @@ consuming extra model-call capacity.
 Work that depended on a failed task is closed with it instead of waiting as
 queued, and a finished run holds no open work.
 
-### Web runs execute one at a time, taking turns
+### Local runs execute one at a time, taking turns
 
-A run started over the API takes a place on a durable queue in the transaction
-that creates it (a dedicated sequence in SQLite, never a timestamp). Within
-one browser, runs execute in the order they were started. Between browsers,
-the least recently served browser goes next: `A1 A2 A3 B1 C1 B2` executes as
-`A1 B1 C1 A2 B2 A3`. The global turn and each browser's last-served turn are
-persisted, so a restart continues the turn order.
+A run takes a place on a durable queue in the transaction that creates it.
+Within one project, runs execute in the order they were started, and only one
+worker process owns the project at a time (an advisory file lock in
+`.uruk/`): a contender queues without spending calls. `urukai recover`
+resumes the interrupted head first, then the rest in order.
 
-One dispatcher in the serve process executes the fair head and only that, so a
-head waiting for the provider is never overtaken. Stop works on a queued run
-(it leaves the queue at once) and on a waiting head (the wait ends promptly).
-A restart resumes the interrupted head first, then the rest in order.
-
-The API and the console show the queue position and the provider wait as what
-they are, never as failure. A queued run is also told, as a single yes or no,
-when the run being executed is waiting for the provider and when the provider
-is back. Its place is kept and its budget has not started. It is never told
-which run that is, whose, or since when.
+`urukai status` shows the queue position and a provider wait as what they are,
+never as failure. A queued run's place is kept and its budget has not started.
 
 ### Search disclosure is explicit opt-in and auditable
 
@@ -214,8 +207,7 @@ bypassed.
 
 Every ingested source with a text artifact is chunked into passages and
 indexed in SQLite FTS5 inside `.uruk/state.sqlite`. Prompts ground in ranked
-passages, and `GET /api/runs/{id}/passages` queries the index offline. This
-needs no network at all.
+passages. This needs no network at all.
 
 With the network and search permissions granted, discovery federates OpenAlex,
 Crossref, and arXiv. These are freely accessible public APIs; Urukai runs none

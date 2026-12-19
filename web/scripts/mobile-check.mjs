@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Mobile responsiveness gate for the Urukai web console.
+ * Mobile responsiveness gate for the Urukai public landing page.
  *
- * The check loads the real pages at the widths that matter on a phone and
- * fails on the defects that break a layout rather than on cosmetics:
+ * The check loads the page at the widths that matter on a phone and fails
+ * on the defects that break a layout rather than on cosmetics:
  *
  *   - the document scrolls sideways (content wider than the viewport),
  *   - a visible element extends past the viewport outside a deliberate
@@ -16,14 +16,10 @@
  * Usage:
  *   bun run check:mobile
  *   bun run check:mobile -- --base-url http://127.0.0.1:3000
- *   bun run check:mobile -- --base-url https://urukai.app \
- *       --run-id run_0412aa --cookie "$URUK_BROWSER_COOKIE"
- *   bun run check:mobile -- --run-id run_0412aa \
- *       --task-id task-generation-literature
+ *   bun run check:mobile -- --color-scheme dark
  *
- * `--run-id` adds the live run, report, and citations pages. Those pages
- * belong to a browser identity, so pass its `uruk_browser` cookie value
- * when checking anything other than a fresh workspace.
+ * The landing page is static, so one route covers it; pass --widths to
+ * audit other sizes.
  *
  * Screenshots and a JSON report land in `.mobile-check/` by default.
  */
@@ -34,13 +30,7 @@ import process from "node:process";
 import { chromium } from "playwright";
 
 const WIDTHS = [320, 360, 390, 414, 768];
-const BASE_ROUTES = [
-  ["home", "/"],
-  ["runs", "/runs"],
-  ["new-run", "/runs/new"],
-  ["library", "/library"],
-  ["library-search", "/library/search?q=evidence"],
-];
+const BASE_ROUTES = [["home", "/"]];
 
 function parseArgs(argv) {
   const args = {};
@@ -67,8 +57,8 @@ const args = parseArgs(process.argv.slice(2));
 
 if (args.help) {
   console.log(
-    "Usage: bun run check:mobile [-- --base-url URL] [--run-id ID] [--cookie TOKEN] " +
-      "[--task-id ID] [--color-scheme light|dark] [--user-agent UA] " +
+    "Usage: bun run check:mobile [-- --base-url URL] [--color-scheme light|dark] " +
+      "[--user-agent UA] " +
       "[--widths 320,360,390,414,768] [--out DIR]",
   );
   process.exit(0);
@@ -81,9 +71,6 @@ const widths = String(args.widths ?? WIDTHS.join(","))
   .split(",")
   .map((value) => Number.parseInt(value.trim(), 10))
   .filter((value) => Number.isInteger(value) && value >= 280);
-const runId = typeof args["run-id"] === "string" ? args["run-id"] : "";
-const taskId = typeof args["task-id"] === "string" ? args["task-id"] : "";
-const cookie = typeof args.cookie === "string" ? args.cookie : "";
 const colorScheme = args["color-scheme"] === "dark" ? "dark" : "light";
 const customUserAgent =
   typeof args["user-agent"] === "string" ? args["user-agent"] : "";
@@ -95,19 +82,6 @@ if (widths.length === 0) {
 }
 
 const routes = [...BASE_ROUTES];
-if (runId !== "") {
-  routes.push(
-    ["run", `/runs/${encodeURIComponent(runId)}`],
-    ["report", `/runs/${encodeURIComponent(runId)}/report`],
-    ["citations", `/runs/${encodeURIComponent(runId)}/citations`],
-  );
-  if (taskId !== "") {
-    routes.push([
-      "reasoning",
-      `/runs/${encodeURIComponent(runId)}/tasks/${encodeURIComponent(taskId)}/reasoning`,
-    ]);
-  }
-}
 
 function slug(value) {
   return value
@@ -306,7 +280,7 @@ function evaluate(result, width) {
   const failures = [];
   if (result.blocked) {
     failures.push(
-      "page was replaced by a Cloudflare challenge; pass --user-agent or an authenticated --cookie",
+      "page was replaced by a Cloudflare challenge; pass --user-agent to override it",
     );
   }
   if (result.documentWidth > result.viewportWidth + 1) {
@@ -397,21 +371,6 @@ try {
       isMobile: false,
       hasTouch: width < 768,
     });
-
-    if (cookie !== "") {
-      const origin = new URL(baseUrl);
-      await context.addCookies([
-        {
-          name: "uruk_browser",
-          value: cookie,
-          domain: origin.hostname,
-          path: "/",
-          httpOnly: true,
-          secure: origin.protocol === "https:",
-          sameSite: "Lax",
-        },
-      ]);
-    }
 
     const page = await context.newPage();
     for (const [name, route] of routes) {

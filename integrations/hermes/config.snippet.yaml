@@ -1,0 +1,16 @@
+# Hermes stores MCP servers in $HERMES_HOME/config.yaml (default ~/.hermes/config.yaml).
+# Prefer `hermes mcp add urukai -- /path/to/urukai mcp`; this snippet shows the
+# resulting entry. Secrets belong in the environment (export URUK_*), never here.
+
+mcp_servers:
+  urukai:
+    command: /path/to/urukai
+    args: [mcp]
+    enabled: true
+
+# With an explicit project directory:
+#   args: [--project, /home/you/research, mcp]
+#
+# ${VAR} references are expanded by Hermes, so this also works:
+#   command: ${URUKAI_BIN}
+#   args: [mcp]

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://pi.dev/schemas/mcp.schema.json",
+  "mcpServers": {
+    "urukai": {
+      "command": "/path/to/urukai",
+      "args": ["mcp"],
+      "env": {
+        "URUK_PROVIDER_URL": "${URUK_PROVIDER_URL}",
+        "URUK_MODEL": "your-model-id"
+      }
+    }
+  }
+}

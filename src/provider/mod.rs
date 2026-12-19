@@ -342,7 +342,7 @@ fn budget_refused(attempts: &Attempts, last_error: Option<&str>) -> Error {
 /// A model provider.
 ///
 /// Implementations: [`HttpProvider`] for any OpenAI-compatible endpoint, and
-/// [`MockProvider`] for tests and offline runs.
+/// [`MockProvider`] for tests.
 #[async_trait::async_trait]
 pub trait Provider: Send + Sync + std::fmt::Debug {
     /// Identifier recorded on every task that used this provider.
@@ -391,72 +391,6 @@ pub trait Provider: Send + Sync + std::fmt::Debug {
     fn upstream_gate(&self) -> Option<Arc<UpstreamGate>> {
         None
     }
-}
-
-/// Choose the model provider from the environment (SPEC §13: model selection
-/// stays outside research policy).
-///
-/// With `URUK_PROVIDER_URL` and `URUK_MODEL` set, any OpenAI-compatible
-/// endpoint is used. Without them the run proceeds offline against a
-/// stand-in that says plainly that nothing was analysed. Every run the web
-/// API dispatches goes through this exact selection.
-pub fn from_env_or_offline() -> Result<std::sync::Arc<dyn Provider>> {
-    if let Some(http) = HttpProvider::from_env()? {
-        tracing::info!(
-            provider = http.name(),
-            model = http.default_model(),
-            "using HTTP provider"
-        );
-        return Ok(std::sync::Arc::new(http));
-    }
-    tracing::warn!(
-        "no model provider configured ({ENV_URL} / {ENV_MODEL} unset); running offline \
-         with a stand-in that performs no analysis"
-    );
-    Ok(std::sync::Arc::new(
-        MockProvider::new()
-            .rule("Requested deliverable:", no_provider_deliverable())
-            .default_reply(no_provider_review()),
-    ))
-}
-
-/// Stand-in deliverable used when no model provider is configured.
-///
-/// Structurally valid, and explicit that nothing was analysed: SPEC §6 forbids
-/// implying a missing check passed.
-fn no_provider_deliverable() -> String {
-    let body = concat!(
-        "## No model provider configured\n\n",
-        "This run completed source ingestion, record-keeping, and export without a ",
-        "configured model provider, so no model-generated analysis was performed. The ",
-        "sources listed in this report were ingested and hashed, but nothing in them has ",
-        "been read or interpreted by a model.\n\n",
-        "Set URUK_PROVIDER_URL, URUK_MODEL, and URUK_API_KEY and re-run to obtain ",
-        "an analysed deliverable."
-    );
-    serde_json::json!({
-        "title": "No model provider configured",
-        "body": body,
-        "claims": [],
-        "disagreements": [],
-        "limitations": "No model provider was configured, so no model reasoning contributed to this report and no source content was analysed.",
-        "next_actions": [
-            "Configure a model provider and re-run to obtain an analysed deliverable."
-        ],
-    })
-    .to_string()
-}
-
-/// Stand-in review used when no model provider is configured.
-fn no_provider_review() -> String {
-    serde_json::json!({
-        "verdict": "uncertain",
-        "assessment_text": "No model provider is configured for this run, so no review was performed.",
-        "objections": [],
-        "unknowns": ["No model provider was configured."],
-        "next_actions": [],
-    })
-    .to_string()
 }
 
 #[cfg(test)]

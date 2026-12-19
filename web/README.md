@@ -1,61 +1,61 @@
 # uruk-web
 
-The Next.js frontend for Urukai's local web console. Architecture, API
-contract, security posture, and reverse-proxy setup live in
-[`../docs/WEB.md`](../docs/WEB.md); this file covers the frontend itself.
-
-**Identity is an anonymous browser cookie set and checked by the Rust
-API; this frontend never sees the token (it is HttpOnly). Server
-Components forward the incoming cookie header to the API via
-`lib/server-identity.ts`. Local use first; see docs/WEB.md before
-binding anything to a non-loopback address.**
+The public Urukai landing page: a single statically prerendered Next.js page
+that presents the release — download, quick start, the lab roster, the
+method, integrations, and documentation links. There is no console, no API
+client, and no server data: the engine is reached through the `urukai`
+binary (CLI/MCP), never through this site.
 
 ## Commands
 
 ```sh
 bun install
-bun run dev        # dev server on :3000, /api proxied to 127.0.0.1:7913
+bun run dev        # dev server on :3000
 bun run test       # vitest (jsdom)
 bun run lint       # eslint
 bun run typecheck  # tsc --noEmit (strict)
-bun run build      # production build
+bun run build      # production build (static prerender)
 bun run start      # serve the production build
 bun run check      # lint + typecheck + test + build
-bunx playwright install chromium   # once, for the responsive gate
 bun run check:mobile -- --base-url http://127.0.0.1:3000
                    # headless responsive audit (320-768px) + screenshots
 ```
 
 Tooling is Bun (`packageManager` pins `bun@1.3.14`; the lockfile is
-`bun.lock`). `unrs-resolver` is in `trustedDependencies` because its
-postinstall links the prebuilt native binding used by
-eslint-config-next's import resolver. The test suite is Vitest with a
-jsdom environment, so run it as `bun run test` (the `bun test` built-in
-runner has no jsdom environment and is not used here).
+`bun.lock`). The test suite is Vitest with a jsdom environment, so run it as
+`bun run test` (the `bun test` built-in runner has no jsdom environment and
+is not used here).
 
 ## Layout
 
-- `app/` App Router pages. Server Components by default; client
-  components exist only for the SSE live view, the theme toggle, and the
-  run form. Pages that read the API are `force-dynamic`; the landing and
-  run-specification shells are static.
-- `components/` presentation and the three client leaves (`LiveRun`,
-  `RunForm`, `ThemeToggle`, plus the measured SVG wire layer in
-  `Topology`).
-- `lib/` the typed API client (`api.ts`), hand-written runtime validators
-  (`parse.ts`) so no network JSON is trusted unparsed, the EventSource
-  lifecycle hook and its pure reducer (`sse.ts`), formatting helpers, and
-  static role metadata.
+- `app/page.tsx` the sole page: hero, download, quick start, roles, method,
+  integrations, docs, footer. It is a Server Component and statically
+  prerendered — every link and command on it is a release fact.
+- `app/layout.tsx` fonts, metadata, the theme bootstrap, the glass nav, and
+  the tactile interaction feedback.
+- `components/LabStage.tsx` the homepage stage: Dr. Vega (Supervisor, 00) at
+  a hand-drawn retro research-lab bench — reel deck, glassware, CRT terminal
+  — with the six specialists (01–06) around her. All art is original inline
+  SVG stroked in the theme hairlines, so both themes draw it; idle motion is
+  pure CSS and gated behind `prefers-reduced-motion`.
+- `components/Portrait.tsx` composes a researcher from the crew sprite's
+  three panes (hair | coat | face) plus the visor glow.
+- `lib/crew.ts` the roster: role ids, lab codes, character names, accents,
+  and one recorded-fact description each.
+- `components/Button.tsx` the one button-like control (native button, app
+  link, or plain anchor); `components/SiteNav.tsx` the sticky top bar;
+  `components/ThemeToggle.tsx` the light/dark switch with a View-Transition
+  reveal.
 
 ## Design system
 
-`app/globals.css` carries the original console's light and dark duals,
-navy palette and 26px dotted technical canvas under the Supervisor stage:
-flat surfaces and rectangular controls with near-square corners, one-pixel
-navy hairlines, dashed boxes for idle states, and monospace microcopy. The stage
-wears registration corners in the same hairline. Tokens are CSS custom
-properties switched on `<html data-theme>`; an inline script applies the
-stored or system theme before first paint.
+`app/globals.css` carries the original console's light and dark duals: navy
+palette and 26px dotted technical canvas, flat surfaces and rectangular
+controls with near-square corners, one-pixel navy hairlines, dashed boxes
+for idle states, monospace microcopy. The lab's screens glow in fixed
+accent colours in both themes (`--crt-green`, `--crt-amber`, `--crt-cyan`).
+Tokens are CSS custom properties switched on `<html data-theme>`; an inline
+script applies the stored or system theme before first paint.
 
 Honesty notes:
 
@@ -63,86 +63,49 @@ Honesty notes:
   open-licensed (SIL OFL) and self-hosted by `next/font`: they are fetched
   once at build time and served from this app, so no request leaves the
   browser for a font CDN.
-- The reference form shows an "est. 4 min" estimate; this UI shows the
-  real budget that is actually sent (`budget 200 model calls, 60 min, 10
-  rounds`) because the engine records budgets, not duration estimates.
-- Agent cards render recorded task facts (current strategy, queue depths,
-  last failure) and run-wide counts. No activity prose is invented.
-- The report page renders the markdown for reading, but the canonical
-  record stays available unmodified: Download Markdown serves the exact
-  exported `REPORT.md` bytes and Download PDF serves its deterministic
-  PDF twin, both straight from the engine. Raw HTML inside the
-  model-generated markdown is never rendered. **Human report** opens this
-  readable report: the leading five ideas by Elo, how each works, practical
-  steps, and an annotated reading guide with direct links and access limits.
-  Model counts and other run bookkeeping sit in a closed **Run details**
-  disclosure after the explanation. **Agent report** downloads the
-  self-contained `AGENT_REPORT.json` audit snapshot from the same export.
-  Older runs without the new artifact return `not_found` until explicitly
-  re-exported; clicking the link never spends budget or starts research.
+- The page makes no third-party endorsement or benchmark claims. Names of
+  agent tools appear only as integration targets documented in
+  `docs/AGENTS.md`, reached by plain links.
+- Release facts (binary name, checksum file, flags) come from the v0.1.0
+  release; the architecture citation in the Method section is a plain
+  reference to Gottweis et al. (2025), the same one the README carries.
+- The researcher portraits are original SVG sprites (`public/images/crew/`),
+  drawn for this project; the page invents no activity for them.
 
-## Responsive topology
-
-The Match log, Candidates, and Decisions panels are request-paginated (five
-records per page). Opening reads page one; the arrow buttons read only the
-requested page. There is no mount-time or next-page prefetch. SSE updates
-counts and marks cached pages stale without triggering another page request;
-Refresh reads a new first page. Close aborts an unfinished request and keeps
-an unchanged loaded page for reopening. See the API contract in `docs/WEB.md`
-for history watermarks and live-ranking page boundaries.
+## Responsive layout
 
 One semantic DOM tree at every width:
 
-- ≥1200px: Scientist input and outputs on the left, Supervisor above the
-  specialist pool in the center, Tools and retrieval on the right, shared
-  context memory below the pool. Workers form a three-column grid.
-- 1024-1199px: input and tools share the left column, the worker pool uses two
-  columns, and measured supervision connections remain visible.
-- 900-1023px: supervisor facts stack and decorative wires disappear.
-- <900px: input, supervision/workers, tools and memory stack in reading order;
-  below 600px workers become a single column.
+- ≥700px: the stage draws the bench and positions Vega and the six chips in
+  a fixed aspect ratio (`container` queries size them with the stage).
+- <700px: the bench folds away; Vega and the roster stack, the specialists
+  in a two-column grid (one column below 380px).
 
-The map represents asynchronous allocation, not a required six-stage sequence.
-Role descriptions stay visible without wires. Recorded Search/Tool workers sit
-with external resources; absent roles are not invented. Permissions are clearly
-separate from integration availability. Model-call and round counts are recorded
-budget facts, not progress estimates. A moving dot indicates an observed worker
-start, never a supposed worker-to-worker transfer inferred from timing.
+Sections collapse from their multi-column grids to one column at 1100, 960,
+860, 720, 560, and 520px. The nav folds its section anchors away below
+1000px and its GitHub label below 480px; every control keeps a 44px touch
+target.
 
-The compact sticky run header is measured at runtime so record controls remain
-below it when the question wraps. Memory links scroll to the still-closed panels
-without requesting their pages.
-
-The layout is verified down to 320px. Both data tables (the library and
-the run-form agent legend) become stacked records rather than forcing a
-horizontal scroll, and interactive controls keep a 44px touch target.
+`bun run check:mobile` is the layout gate. It drives the page with
+Playwright at 320, 360, 390, 414, and 768px and fails on sideways page
+scroll, an element outside the viewport, a cramped or wrapping header, an
+undersized control, or clipped `nowrap` text. Screenshots and the JSON
+report land in `.mobile-check/`. Run it against a local server before
+shipping UI changes; add `--color-scheme dark` to run the same gate against
+the dark tokens and `--widths` to audit other sizes.
 
 ## Accessibility
 
-Semantic landmarks and headings, a real radio group in the run form,
-visible focus outlines, text state labels everywhere (never color-only),
-`aria-hidden` on the decorative wire layer, a polite `aria-live` region
-that announces run-state transitions only, and transitions gated behind
-`prefers-reduced-motion`.
+Semantic landmarks and headings, anchor navigation that works without
+JavaScript, visible focus outlines, text state labels everywhere (never
+color-only), `aria-hidden` on all decorative art, and every animation gated
+behind `prefers-reduced-motion`.
 
 ## Testing
 
-Vitest with jsdom and Testing Library. Covered behavior: every runtime
-parser (valid, missing, and type-drifted payloads), formatting rules, the
-SSE reducer's full lifecycle (live, reconnecting, parse errors, ended,
-failed), run-form validation and error bodies, agent-card fact rendering,
-and the live run view driven by a scripted EventSource.
-
-`bun run check:mobile` is the layout gate. It drives the real pages with
-Playwright at 320, 360, 390, 414, and 768px and fails on sideways page
-scroll, an element outside the viewport, a cramped or wrapping header,
-an undersized control, or clipped `nowrap` text. Screenshots and the
-JSON report land in `.mobile-check/`. Run it against a local server
-before shipping UI changes; add `--run-id <id>` (and `--cookie <value>`
-when the run belongs to an existing browser identity) to cover the live
-run, report, and citations pages, plus `--task-id <id>` for a reasoning
-trace page. Add `--color-scheme dark` to run the same gate against the
-dark tokens. The gate sends a normal browser user agent by default and
-fails with an explicit message if Cloudflare replaces a page with a
-challenge, rather than reporting it as a layout bug; pass
-`--user-agent` to override it.
+Vitest with jsdom and Testing Library. Covered behavior: the landing page's
+content contract (release links, quick-start commands, the seven-member
+roster, the method and honesty rules, integration and doc links, and the
+absence of any console route), the nav's anchors and logos, the portrait
+sprite composition, the stage roster, the button contract, and the theme
+toggle's persistence and labels.

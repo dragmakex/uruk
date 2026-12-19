@@ -1,69 +1,9 @@
-//! Durable diagnostics are independently queried from SQLite, not tracing output.
+//! Model request accounting and durable diagnostics.
 mod common;
-use axum::{
-    body::{Body, to_bytes},
-    http::Request,
-};
 use common::*;
 use std::{sync::Arc, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tower::ServiceExt;
-use uruk::{
-    provider::{ChatRequest, HttpProvider, Message, MockProvider, ProbeBackoff},
-    web::{AppState, WebConfig, router},
-};
-
-#[tokio::test]
-async fn every_inbound_request_has_a_persistent_correlated_result() {
-    let f = fixture(MockProvider::new()).await;
-    let app = router(AppState::new(
-        f.store.clone(),
-        f.provider.clone(),
-        WebConfig::default(),
-    ));
-    let response = app
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/runs?token=QUERY_SECRET")
-                .header("content-type", "application/json")
-                .header("authorization", "Bearer AUTH_SECRET")
-                .header("cookie", "private=COOKIE_SECRET")
-                .body(Body::from(r#"{"goal":"","password":"BODY_SECRET"}"#))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    let request_id = response.headers()["x-request-id"]
-        .to_str()
-        .unwrap()
-        .to_string();
-    assert_eq!(response.status(), 422);
-    to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    let (logged_id, status, outcome, request, response): (String, i64, String, String, String) =
-        sqlx::query_as("SELECT request_id,status,outcome,request,response FROM request_logs WHERE direction='inbound'")
-            .fetch_one(f.store.pool()).await.expect("every request must be recorded in SQLite");
-    assert_eq!(logged_id, request_id);
-    assert_eq!(status, 422);
-    assert_eq!(outcome, "http_error");
-    assert!(
-        response.contains("password"),
-        "error detail was lost: {response}"
-    );
-    for secret in [
-        "QUERY_SECRET",
-        "AUTH_SECRET",
-        "COOKIE_SECRET",
-        "BODY_SECRET",
-    ] {
-        assert!(
-            !format!("{request}{response}").contains(secret),
-            "persisted credential: {secret}"
-        );
-    }
-    assert!(request.contains("REDACTED"));
-    assert!(request.contains("goal"));
-}
+use uruk::provider::{ChatRequest, HttpProvider, Message, MockProvider, ProbeBackoff};
 
 #[tokio::test]
 async fn every_model_retry_preserves_response_detail_and_run_correlation() {
@@ -135,46 +75,6 @@ async fn every_model_retry_preserves_response_detail_and_run_correlation() {
 }
 
 #[tokio::test]
-async fn health_unknown_routes_and_method_errors_are_all_logged() {
-    let f = fixture(MockProvider::new()).await;
-    let app = router(AppState::new(
-        f.store.clone(),
-        f.provider.clone(),
-        WebConfig::default(),
-    ));
-    for (method, path, status) in [
-        ("GET", "/api/health", 200),
-        ("GET", "/missing", 404),
-        ("PUT", "/api/health", 405),
-    ] {
-        let response = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method(method)
-                    .uri(path)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), status);
-        to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    }
-    let rows: Vec<i64> = sqlx::query_scalar("SELECT status FROM request_logs ORDER BY started_at")
-        .fetch_all(f.store.pool())
-        .await
-        .unwrap();
-    assert_eq!(rows, [200, 404, 405]);
-    // A second store connection sees the committed facts, without journal logs.
-    let reopened = uruk::store::Store::open(f.store.project_dir().join(".uruk/state.sqlite"))
-        .await
-        .unwrap();
-    let count:i64=sqlx::query_scalar("SELECT COUNT(*) FROM request_logs WHERE finished_at IS NOT NULL AND duration_ms IS NOT NULL").fetch_one(reopened.pool()).await.unwrap();
-    assert_eq!(count, 3);
-}
-
-#[tokio::test]
 async fn a_cancelled_model_request_keeps_its_started_record_and_unknown_outcome() {
     let f = fixture(MockProvider::new()).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -217,65 +117,6 @@ async fn a_cancelled_model_request_keeps_its_started_record_and_unknown_outcome(
     })
     .await
     .expect("cancelled attempt must be finalized");
-}
-
-#[tokio::test]
-async fn sse_is_streamed_immediately_and_disconnect_is_audited() {
-    use futures_util::StreamExt;
-    let token = "a".repeat(64);
-    let f = fixture_owned(MockProvider::new(), &token).await;
-    let app = router(AppState::new(
-        f.store.clone(),
-        f.provider.clone(),
-        WebConfig::default(),
-    ));
-    let response = app
-        .oneshot(
-            Request::builder()
-                .uri(format!("/api/runs/{}/events", f.run_id))
-                .header("cookie", format!("{}={token}", uruk::web::COOKIE_NAME))
-                .header("accept-encoding", "gzip")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), 200);
-    assert!(
-        response.headers().get("content-encoding").is_none(),
-        "SSE must not be buffered by gzip"
-    );
-    let mut stream = response.into_body().into_data_stream();
-    let bytes = tokio::time::timeout(Duration::from_secs(1), stream.next())
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
-    assert!(String::from_utf8_lossy(&bytes).contains("snapshot"));
-    let outcome: String = sqlx::query_scalar("SELECT outcome FROM request_logs")
-        .fetch_one(f.store.pool())
-        .await
-        .unwrap();
-    assert_eq!(outcome, "in_progress");
-    drop(stream);
-    tokio::time::timeout(Duration::from_secs(2), async {
-        loop {
-            let (outcome, response): (String, Option<String>) =
-                sqlx::query_as("SELECT outcome,response FROM request_logs")
-                    .fetch_one(f.store.pool())
-                    .await
-                    .unwrap();
-            if outcome == "cancelled" {
-                let detail = response.unwrap();
-                assert!(detail.contains("snapshot"));
-                assert!(!detail.contains(&token));
-                break;
-            }
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .unwrap();
 }
 
 #[tokio::test]

@@ -92,44 +92,30 @@ impl Store {
             .bind(run.as_str()).fetch_optional(self.pool()).await?)
     }
 
-    /// Browser sessions never learn from each other or from local runs.
-    pub(crate) async fn exploration_history(&self, run: &RunId) -> Result<Vec<(RunId, String)>> {
-        let rows: Vec<(String, String)> = sqlx::query_as(
-            "SELECT prior.id, json_extract(g.body,'$.question') FROM runs current
+    /// Discover both replay worlds and incumbents through the same isolation boundary.
+    pub(crate) async fn exploration_history(
+        &self,
+        run: &RunId,
+    ) -> Result<Vec<(RunId, String, Option<String>)>> {
+        let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
+            "SELECT prior.id, json_extract(g.body,'$.question'), c.choice FROM runs current
              JOIN runs prior ON prior.project_id = current.project_id AND prior.id != current.id
-             JOIN goals g ON g.id = prior.goal_id
+             JOIN goals g ON g.id = prior.goal_id AND g.run_id = prior.id
              LEFT JOIN run_owners a ON a.run_id = current.id
              LEFT JOIN run_owners b ON b.run_id = prior.id
+             LEFT JOIN scheduler_choices c ON c.run_id = prior.id
+                 AND c.iteration = 0 AND c.choice_key = 'exploration'
              WHERE current.id = ? AND a.owner_digest IS b.owner_digest
                AND prior.state IN ('completed','budget-exhausted')
-             ORDER BY prior.updated_at DESC, prior.id LIMIT 16",
+             ORDER BY julianday(prior.updated_at) DESC, prior.updated_at DESC, prior.id LIMIT 32",
         )
         .bind(run.as_str())
         .fetch_all(self.pool())
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(id, question)| (RunId::from_raw(id), question))
+            .map(|(id, question, pin)| (RunId::from_raw(id), question, pin))
             .collect())
-    }
-
-    /// Take the first trial per strategy, never the best of several draws.
-    pub(crate) async fn root_screens(&self, run: &RunId) -> Result<Vec<(String, Review)>> {
-        let rows: Vec<(String,String)> = sqlx::query_as(
-            "WITH roots AS (
-               SELECT id,strategy,body,attempts,state,
-                      row_number() OVER (PARTITION BY strategy ORDER BY created_at,id) AS position
-               FROM tasks WHERE run_id=?1 AND role='generation' AND strategy IN ('literature','assumptions') AND attempts>0
-             ) SELECT t.strategy,r.body FROM roots t
-               JOIN items i ON i.run_id=?1 AND json_extract(i.body,'$.produced_by')=t.id
-               JOIN reviews r ON r.item_id=i.id AND r.item_hash=i.content_hash AND r.run_id=?1
-               WHERE t.position=1 AND t.attempts=1 AND t.state='completed'
-                 AND json_extract(t.body,'$.actual_cost.model_calls')=1
-                 AND r.strategy IN ('initial','deep_verification') ORDER BY r.created_at,r.id")
-            .bind(run.as_str()).fetch_all(self.pool()).await?;
-        rows.into_iter()
-            .map(|(name, body)| Ok((name, serde_json::from_str(&body)?)))
-            .collect()
     }
 
     pub(crate) async fn dispatch_capacity(

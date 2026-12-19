@@ -492,9 +492,8 @@ impl Store {
 }
 
 /// Insert a run and its goal inside an open transaction.
-/// Shared by [`Store::create_run`] (ownerless engine callers and tests)
-/// and [`Store::create_run_owned`] (web), so an owned run can never be
-/// committed without its owner row.
+/// Shared by [`Store::create_run`] and the local engine, so a run can never
+/// be committed without its goal row.
 /// What [`Store::cancel_run`] changed.
 #[derive(Debug, Clone)]
 pub struct RunCancelled {

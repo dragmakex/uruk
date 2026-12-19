@@ -3,7 +3,7 @@
 **Purpose:** An autonomous research engine for any stage of research. Its output is evidence-backed findings; researchers set the goal and permissions before a run starts and can stop it, but are not required to do the work.  
 **Foundation:** Gottweis et al., *Towards an AI co-scientist* (2025), supplied as [`pre_coscientist.pdf`](pre_coscientist.pdf), and *Accelerating scientific discovery with Co-Scientist* (2026), supplied as [`coscientist.pdf`](coscientist.pdf).  
 **Scope:** Domain-independent research reasoning, grounded in sources and connected to tools.  
-**Implementation:** Rust throughout Urukai, including orchestration, agents, storage, tool adapters, the web API, and later add-ons.  
+**Implementation:** Rust throughout Urukai, including orchestration, agents, storage, tool adapters, the local engine surface (CLI and MCP), and later add-ons.  
 **Status:** Product specification, not an implemented system. Both Co-Scientist papers inform the research architecture; Rust-native execution is required (see §9). Published prompt examples and Urukai adaptation rules are included in §15.
 
 This specification defines Urukai's behavior. It does not claim to reproduce Google's private implementation or to validate Urukai across every scientific discipline. Defaults identified as Urukai choices are not claims about either paper.
@@ -341,7 +341,7 @@ External experiments may take days or weeks: export the protocol, park the depen
 - Cancellation stops admission, requests cancellation of attached work, and terminates owned subprocesses after a bounded grace period. Late results retain their cancellation context.
 - Always preserve completed evidence and generate a status/partial-output manifest without needing another paid model call. Final Meta-review runs only if permitted and budgeted; report when it was skipped.
 
-Run states distinguish `queued`, `running`, `completed`, `budget-exhausted`, `cancelled`, and `failed`. A scientifically negative result can be a successfully completed task. Web runs execute one at a time, in start order within one owner and least-recently-served between owners, from a durable queue with a persisted global turn and per-owner last-served turn (docs/WEB.md); a queued run has started nothing and spends nothing.
+Run states distinguish `queued`, `running`, `completed`, `budget-exhausted`, `cancelled`, and `failed`. A scientifically negative result can be a successfully completed task. Local runs execute one at a time in start order, from a durable queue with a persisted turn; a queued run has started nothing and spends nothing.
 
 ## 7. Evaluation and tournament
 
@@ -427,7 +427,7 @@ An external experimental result records its contributor, protocol version, colle
 | Durable state | SQLite through `sqlx`, transactional task/research records, schema migrations, unique IDs |
 | Models and retrieval | Rust HTTP/provider adapters, timeouts, indefinite availability waiting behind one gate per upstream, cancellation, usage accounting |
 | External tools | Rust process/API adapters, isolated workspaces, explicit permissions, bounded output capture |
-| Interface and reporting | Rust web API handling and deterministic exports; reports do not require a model call |
+| Interface and reporting | Rust local engine (CLI and MCP) and deterministic exports; reports do not require a model call |
 | Optional market | A later Rust module using the same task admission path and SQLite transactions |
 
 Use `serde` for persisted and provider-facing data, but also validate semantic constraints at trust boundaries. Use typed `Result` errors; no panic/`unwrap` on I/O, model, or tool failure paths. Keep blocking/CPU-heavy work off async executor threads, and do not hold state locks across model or subprocess waits. Pin the Rust toolchain and commit `Cargo.lock`.
@@ -473,7 +473,7 @@ Profiles are optional configuration over the same Rust implementation. A general
 
 ## 11. Researcher interface and outputs
 
-The researcher interface is the local web console (docs/WEB.md): a Rust JSON/SSE API served by the `uruk` binary, whose single command is `uruk serve`, plus the Next.js frontend under `web/`. The product surface is web-only; there is no per-run CLI.
+The researcher interface is the local engine: the `urukai` binary (start, status, pause, resume, cancel, result, list, recover, mcp) over `src/local`, the MCP tool surface (docs/AGENT_INTEGRATIONS.md), and optional native bindings. There is no hosted console and no per-run web API.
 
 Implemented interface:
 

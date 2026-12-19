@@ -7,6 +7,7 @@
 
 pub mod agents;
 mod diagnostics;
+pub mod local;
 pub mod prompts;
 pub mod provider;
 pub mod records;
@@ -15,7 +16,6 @@ pub mod runtime;
 pub mod search;
 pub mod store;
 pub mod tools;
-pub mod web;
 
 /// Crate-wide error type.
 pub type Result<T> = std::result::Result<T, Error>;
