@@ -2,8 +2,7 @@
 
 import { useEffect } from "react";
 
-const INTERACTIVE_SELECTOR =
-  ".btn, .nav-pill, .wordmark, .choice, .check-line, .run-card, .stage-mini-agent, .stage-character-hit, summary.item-row";
+const INTERACTIVE_SELECTOR = ".btn, .nav-pill, .wordmark, .portrait-cell";
 
 const TEXT_FIELD_SELECTOR =
   "input:not([type='radio']):not([type='checkbox']):not([type='file']), textarea, select";

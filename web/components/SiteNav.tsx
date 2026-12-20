@@ -3,16 +3,11 @@ import Link from "next/link";
 import { Button } from "./Button";
 import { ThemeToggle } from "./ThemeToggle";
 
-const SECTIONS = [
-  ["#download", "Download"],
-  ["#quickstart", "Quick start"],
-  ["#roles", "Roles"],
-  ["#method", "Method"],
-  ["#integrations", "Integrations"],
-  ["#docs", "Docs"],
-] as const;
+/** Where the integration notes live; the header routes straight to them. */
+const DOCS_URL =
+  "https://github.com/dragmakex/uruk/blob/main/docs/AGENT_INTEGRATIONS.md";
 
-/** The persistent URUKAI top bar: section anchors, GitHub, and the theme. */
+/** The persistent URUKAI top bar: Docs, GitHub, and the theme. */
 export function SiteNav() {
   return (
     <header className="site-nav">
@@ -36,13 +31,14 @@ export function SiteNav() {
           />
         </Link>
         <nav className="nav-links" aria-label="Primary">
-          <div className="nav-anchors">
-            {SECTIONS.map(([href, label]) => (
-              <Link key={href} href={href} className="nav-pill">
-                {label}
-              </Link>
-            ))}
-          </div>
+          <a
+            href={DOCS_URL}
+            className="nav-pill"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Docs
+          </a>
           <Button
             href="https://github.com/dragmakex/uruk"
             variant="outline"

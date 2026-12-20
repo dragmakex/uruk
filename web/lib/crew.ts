@@ -1,32 +1,23 @@
 /**
- * The Urukai lab roster: stable role metadata and the original researcher
- * each role is drawn as. The portraits are hand-built SVG sprites in
- * `public/images/crew/` — three 400×460 panes per file (hair | coat | face)
- * layered at the same position by `components/Portrait.tsx`, with the visor
- * glow overlaid through `visor`, the head transform the panes expect.
+ * The Urukai research team, in lab order. Original roster names and stable
+ * two-digit codes; portraits are optimized 3:2 images supplied at
+ * `public/scientists/<name>.webp` (never edited by the site itself).
  *
- * A run is a loop, not a pipeline; this is who does what in it. Iris and
- * Forge are optional workers that only join a run when their permission is
- * granted.
+ * Captions carry a name and a role only. Iris (Search) and Forge (Tools)
+ * are optional specialists; Forge is a tools specialist, not an executable.
  */
 
 export interface CrewMember {
   /** Stable role id used by the engine and the records. */
   role: string;
-  /** Two-digit lab code printed on the badge. */
+  /** Two-digit lab code shown on the picker. */
   code: string;
   /** The researcher's name. */
   name: string;
   /** The role's label as the UI spells it. */
   label: string;
-  /** What the role does, as a recorded fact — never an execution order. */
-  description: string;
-  /** Accent colour for badges, tethers and highlights. */
-  accent: string;
-  sprite: string;
-  /** Head transform shared by the sprite panes; the visor draws inside it. */
-  visor: string;
-  featured?: boolean;
+  /** Portrait image served from `public/scientists/`. */
+  image: string;
 }
 
 function member(
@@ -34,118 +25,23 @@ function member(
   code: string,
   name: string,
   label: string,
-  description: string,
-  accent: string,
-  tilt: number,
-  width = 1,
-  height = 1,
-  featured = false,
+  image: string,
 ): CrewMember {
-  return {
-    role,
-    code,
-    name,
-    label,
-    description,
-    accent,
-    sprite: `/images/crew/${name === "Dr. Vega" ? "vega" : name.toLowerCase()}.svg`,
-    visor: `rotate(${tilt} 200 245) translate(200 190) scale(${width} ${height}) translate(-200 -190)`,
-    featured,
-  };
+  return { role, code, name, label, image: `/scientists/${image}.webp` };
 }
 
-export const SUPERVISOR = member(
-  "supervisor",
-  "00",
-  "Dr. Vega",
-  "Supervisor",
-  "Plans research, allocates work and checks stopping conditions",
-  "#849cea",
-  -6,
-  1,
-  1,
-  true,
-);
-
-/** The Supervisor plus the six specialists every run runs with. */
-export const CREW: readonly CrewMember[] = [
-  SUPERVISOR,
-  member(
-    "generation",
-    "01",
-    "Edison",
-    "Generation",
-    "Drafts literature-grounded ideas, alone or through simulated debate",
-    "#de7e48",
-    4,
-    0.97,
-    1.02,
-  ),
-  member(
-    "reflection",
-    "02",
-    "Lilith",
-    "Reflection",
-    "Reviews each idea, from a quick screen to deep verification",
-    "#a58be0",
-    6,
-    1.07,
-    1.03,
-  ),
-  member(
-    "ranking",
-    "03",
-    "Atlas",
-    "Ranking",
-    "Compares ideas in pairs and keeps an Elo ranking",
-    "#e36e63",
-    -4,
-    1.08,
-  ),
-  member(
-    "proximity",
-    "04",
-    "Pythagoras",
-    "Proximity",
-    "Groups related ideas and flags duplicates",
-    "#41b9ad",
-    3,
-    0.98,
-    0.97,
-  ),
-  member(
-    "evolution",
-    "05",
-    "York",
-    "Evolution",
-    "Refines reviewed ideas into new, linked candidates",
-    "#f3ab51",
-    -6,
-    1.03,
-    1.02,
-  ),
-  member(
-    "meta_review",
-    "06",
-    "Shaka",
-    "Meta-review",
-    "Summarises recurring critiques and writes the final overview",
-    "#498cd6",
-    4,
-    0.97,
-    1.04,
-  ),
+/** The whole team, Vega first. */
+export const ROSTER: readonly CrewMember[] = [
+  member("supervisor", "00", "Dr. Vega", "Head Scientist", "vega"),
+  member("generation", "01", "Edison", "Generation", "edison"),
+  member("reflection", "02", "Lilith", "Reflection", "lilith"),
+  member("ranking", "03", "Atlas", "Ranking", "atlas"),
+  member("proximity", "04", "Pythagoras", "Proximity", "pythagoras"),
+  member("evolution", "05", "York", "Evolution", "york"),
+  member("meta_review", "06", "Shaka", "Meta-review", "shaka"),
+  member("search", "07", "Iris", "Search", "iris"),
+  member("tool", "08", "Forge", "Tools", "forge"),
 ];
 
-/** The six specialists, in lab order 01–06. */
-export const SPECIALISTS: readonly CrewMember[] = CREW.slice(1);
-
-/** Optional workers: present in the art, absent from a run unless granted. */
-export const OPTIONAL_WORKERS: readonly CrewMember[] = [
-  member("search", "07", "Iris", "Search", "Finds and acquires literature", "#d26895", 5, 1.02, 0.97),
-  member("tool", "08", "Forge", "Tool", "Runs permitted computational checks", "#91b0d5", 1, 1.08, 0.97),
-];
-
-export function crewFor(role: string): CrewMember | undefined {
-  return [...CREW, ...OPTIONAL_WORKERS].find((m) => m.role === role);
-}
+/** The team lead; the literal above guarantees position zero. */
+export const HEAD_SCIENTIST: CrewMember = ROSTER[0]!;
