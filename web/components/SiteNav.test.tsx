@@ -16,19 +16,13 @@ describe("SiteNav", () => {
     expect(home).not.toHaveTextContent("URUKAI");
   });
 
-  it("anchors to the landing page's own sections", () => {
+  it("routes Docs to the repository's integration notes", () => {
     render(<SiteNav />);
 
-    for (const [label, hash] of [
-      ["Download", "#download"],
-      ["Quick start", "#quickstart"],
-      ["Roles", "#roles"],
-      ["Method", "#method"],
-      ["Integrations", "#integrations"],
-      ["Docs", "#docs"],
-    ] as const) {
-      expect(screen.getAllByRole("link", { name: label })[0]).toHaveAttribute("href", hash);
-    }
+    expect(screen.getByRole("link", { name: "Docs" })).toHaveAttribute(
+      "href",
+      "https://github.com/dragmakex/uruk/blob/main/docs/AGENT_INTEGRATIONS.md",
+    );
   });
 
   it("links the public repository and keeps the theme switch", () => {
@@ -41,11 +35,13 @@ describe("SiteNav", () => {
     expect(screen.getByRole("button", { name: "Dark" })).toBeInTheDocument();
   });
 
-  it("no longer offers the console routes", () => {
+  it("carries no in-page section anchors or console routes", () => {
     render(<SiteNav />);
 
     for (const link of screen.getAllByRole("link")) {
-      expect(link.getAttribute("href")).not.toMatch(/^\/(runs|library)/);
+      const href = link.getAttribute("href") ?? "";
+      expect(href).not.toMatch(/^#/);
+      expect(href).not.toMatch(/^\/(runs|library|api)/);
     }
   });
 });

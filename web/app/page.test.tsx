@@ -1,165 +1,117 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import { ROSTER } from "@/lib/crew";
 import LandingPage from "./page";
 
 const BINARY_URL =
   "https://github.com/dragmakex/uruk/releases/download/v0.1.0/urukai-linux-x86_64";
 const SUMS_URL =
   "https://github.com/dragmakex/uruk/releases/download/v0.1.0/SHA256SUMS";
-const AGENTS_DOC = "https://github.com/dragmakex/uruk/blob/main/docs/AGENT_INTEGRATIONS.md";
 
-describe("the Urukai landing page", () => {
-  it("renders the hero with the release facts and both calls to action", () => {
+describe("the Urukai page", () => {
+  it("renders the one-screen pitch", () => {
     render(<LandingPage />);
 
     expect(
-      screen.getByRole("heading", { level: 1, name: /autonomous research team/i }),
+      screen.getByRole("heading", {
+        level: 1,
+        name: /A research team inside your agent\s*\./,
+      }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Autonomous research engine · v0.1.0 · Linux x86_64/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/drafts, reviews and ranks hypotheses/),
+    ).toBeInTheDocument();
+    expect(document.querySelectorAll("section.hero")).toHaveLength(1);
+  });
 
-    const download = screen.getByRole("link", { name: "Download v0.1.0" });
+  it("offers the release binary and its published checksums", () => {
+    render(<LandingPage />);
+
+    const download = screen.getByRole("link", { name: "Download Linux binary" });
     expect(download).toHaveAttribute("href", BINARY_URL);
     expect(download).toHaveAttribute("download");
 
-    const quickStart = screen.getByRole("link", { name: "Quick start" });
-    expect(quickStart).toHaveAttribute("href", "#quickstart");
-  });
-
-  it("offers the release binary, its checksums, and a verify-and-install recipe", () => {
-    render(<LandingPage />);
-
-    expect(screen.getAllByRole("link", { name: "urukai-linux-x86_64" })[0]).toHaveAttribute(
-      "href",
-      BINARY_URL,
-    );
-    expect(screen.getAllByRole("link", { name: "SHA256SUMS" })[0]).toHaveAttribute(
+    expect(screen.getByText(/Urukai v0\.1\.0 for Linux x86_64/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "SHA256SUMS" })).toHaveAttribute(
       "href",
       SUMS_URL,
     );
-    expect(screen.getByText("sha256sum --check SHA256SUMS")).toBeInTheDocument();
+
+    // No setup steps, no promises about hosts or marketplaces.
+    const text = document.body.textContent ?? "";
+    expect(text).not.toMatch(/plugin marketplace|host model|native subagents|URUK_/i);
+
+  });
+
+
+  it("shows Dr. Vega's portrait first with a name-and-role caption", () => {
+    render(<LandingPage />);
+
+    const panel = screen.getByRole("tabpanel");
+    const img = within(panel).getByRole("img");
+    expect(img).toHaveAttribute("src", "/scientists/vega.webp");
+    expect(img).toHaveAttribute("alt", "Dr. Vega, Head Scientist of the Urukai research team");
+    expect(within(panel).getByText("Dr. Vega")).toBeInTheDocument();
+    expect(within(panel).getByText("Head Scientist")).toBeInTheDocument();
+  });
+
+  it("exposes the whole roster on the numbered picker, all active from the start", () => {
+    render(<LandingPage />);
+
+    const picker = screen.getByRole("tablist", { name: "The research team" });
+    const tabs = within(picker).getAllByRole("tab");
+    expect(tabs).toHaveLength(ROSTER.length);
+    for (const tab of tabs) {
+      expect(tab).toBeEnabled();
+    }
+    expect(tabs[0]).toHaveAttribute("aria-selected", "true");
     expect(
-      screen.getByText("install -m 0755 urukai-linux-x86_64 ~/.local/bin/urukai"),
+      within(picker).getByRole("tab", { name: "Show Forge, Tools" }),
     ).toBeInTheDocument();
   });
 
-  it("documents the model configuration, including the optional API key", () => {
+  it("switches portraits in place, only when the visitor asks", async () => {
+    const user = userEvent.setup();
     render(<LandingPage />);
 
-    expect(screen.getByText(/export URUK_PROVIDER_URL="http:\/\/localhost:11434\/v1"/)).toBeInTheDocument();
-    expect(screen.getByText(/export URUK_MODEL="qwen3.5:9b"/)).toBeInTheDocument();
-    expect(screen.getByText(/optional: export URUK_API_KEY=…/)).toBeInTheDocument();
-    const configNote = screen.getByText((_, el) =>
-      el?.tagName === "P" && /URUK_API_KEY is optional/i.test(el.textContent ?? ""),
+    await user.click(screen.getByRole("tab", { name: "Show Edison, Generation" }));
+
+    const panel = screen.getByRole("tabpanel");
+    expect(within(panel).getByRole("img")).toHaveAttribute(
+      "src",
+      "/scientists/edison.webp",
     );
-    expect(configNote).toHaveTextContent(/URUK_PROVIDER_URL and URUK_MODEL are required/);
-  });
+    expect(within(panel).getByText("Generation")).toBeInTheDocument();
 
-  it("shows the exact start command with its depth and budget flags", () => {
-    render(<LandingPage />);
-
-    expect(
-      screen.getByText(
-        /urukai start --question '.*' --depth high --max-calls 60/,
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("exposes the MCP server command", () => {
-    render(<LandingPage />);
-
-    expect(screen.getByText("urukai mcp")).toBeInTheDocument();
-  });
-
-  it("introduces the Supervisor and all six specialists with their lab codes", () => {
-    render(<LandingPage />);
-
-    expect(screen.getByText(/Lab Member 00 · Dr. Vega/)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Supervisor" })).toBeInTheDocument();
-
-    for (const [code, name, label] of [
-      ["01", "Edison", "Generation"],
-      ["02", "Lilith", "Reflection"],
-      ["03", "Atlas", "Ranking"],
-      ["04", "Pythagoras", "Proximity"],
-      ["05", "York", "Evolution"],
-      ["06", "Shaka", "Meta-review"],
-    ] as const) {
-      expect(screen.getByText(new RegExp(`Lab Member ${code} · ${name}`))).toBeInTheDocument();
-      expect(screen.getByRole("heading", { name: label })).toBeInTheDocument();
-    }
-  });
-
-  it("names the optional workers and their permission gating", () => {
-    render(<LandingPage />);
-
-    const optional = screen.getByText(/Two more join only when you grant them/);
-    expect(optional).toHaveTextContent(/Iris \(07, Search\)/);
-    expect(optional).toHaveTextContent(/Forge \(08, Tool\)/);
-    expect(optional).toHaveTextContent(/stay off until you turn them on/);
-  });
-
-  it("explains the method loop and the honesty rules", () => {
-    render(<LandingPage />);
-
-    for (const stage of ["Draft", "Review", "Rank", "Refine", "Summarise"]) {
-      expect(screen.getByRole("heading", { name: stage })).toBeInTheDocument();
-    }
-    expect(screen.getByRole("heading", { name: "Ranking is not proof" })).toBeInTheDocument();
-    expect(
-      screen.getByText(/never presented as a probability or as confirmation/),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/full text, abstract only, metadata only, or unavailable/),
-    ).toBeInTheDocument();
-  });
-
-  it("lists the agent integrations and routes their setup to docs/AGENT_INTEGRATIONS.md", () => {
-    render(<LandingPage />);
-
-    for (const name of ["Hermes", "Codex", "Claude Code", "OpenCode", "Pi"]) {
-      const card = screen.getByRole("heading", { name: name });
-      expect(card.closest("a")).toHaveAttribute("href", AGENTS_DOC);
-    }
-    expect(screen.getAllByText(/via MCP/)).toHaveLength(5);
-  });
-
-  it("links the repository documentation set", () => {
-    render(<LandingPage />);
-
-    expect(screen.getByRole("heading", { name: "README.md" }).closest("a")).toHaveAttribute(
-      "href",
-      "https://github.com/dragmakex/uruk",
+    await user.click(screen.getByRole("tab", { name: "Show Dr. Vega, Head Scientist" }));
+    expect(within(panel).getByRole("img")).toHaveAttribute(
+      "src",
+      "/scientists/vega.webp",
     );
-    expect(
-      screen.getByRole("heading", { name: "docs/AGENT_INTEGRATIONS.md" }).closest("a"),
-    ).toHaveAttribute("href", AGENTS_DOC);
-    expect(
-      screen.getByRole("heading", { name: "docs/DREAM.md" }).closest("a"),
-    ).toHaveAttribute("href", "https://github.com/dragmakex/uruk/blob/main/docs/DREAM.md");
   });
 
-  it("keeps the footer honest about locality and ranking", () => {
+  it("moves focus and selection together across both ends of the team", async () => {
+    const user = userEvent.setup();
     render(<LandingPage />);
-
-    expect(screen.getByText(/binds to 127\.0\.0\.1/)).toBeInTheDocument();
-    expect(screen.getByText(/Ranking is not proof; the records are the evidence/)).toBeInTheDocument();
+    const first = screen.getByRole("tab", { name: /Vega/ });
+    const last = screen.getByRole("tab", { name: /Forge/ });
+    first.focus();
+    await user.keyboard("{ArrowLeft}");
+    expect(last).toHaveFocus();
+    expect(last).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{ArrowRight}");
+    expect(first).toHaveFocus();
+    expect(first).toHaveAttribute("aria-selected", "true");
   });
 
-  it("replaces the console: no run, library, or research-form routes remain", () => {
+  it("keeps every link either in-page or pointed at the repository", () => {
     render(<LandingPage />);
 
     for (const link of screen.getAllByRole("link")) {
       const href = link.getAttribute("href") ?? "";
-      expect(href).not.toMatch(/^\/(runs|library|api)/);
+      expect(href).toMatch(/^(https:\/\/github\.com\/dragmakex\/uruk|\/$)/);
       expect(link.textContent).not.toMatch(/start research/i);
-    }
-  });
-
-  it("keeps every section reachable from the page's own anchors", () => {
-    render(<LandingPage />);
-
-    for (const id of ["download", "quickstart", "roles", "method", "integrations", "docs"]) {
-      expect(document.getElementById(id)).not.toBeNull();
     }
   });
 });

@@ -19,11 +19,11 @@ const mono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "Urukai — an autonomous research engine that runs on your machine",
+    default: "Urukai — a research team inside your agent",
     template: "%s | Urukai",
   },
   description:
-    "Download Urukai, point it at any OpenAI-compatible model, and run a Supervisor plus six specialist agents that draft, review and rank hypotheses — locally, with every source recorded.",
+    "Urukai runs a supervised team of researcher agents that drafts, reviews and ranks hypotheses, with every source recorded.",
   icons: {
     icon: [
       { url: "/logo-dark.svg", media: "(prefers-color-scheme: light)" },

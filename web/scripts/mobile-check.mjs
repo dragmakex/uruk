@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Mobile responsiveness gate for the Urukai public landing page.
+ * Mobile responsiveness gate for the Urukai public page.
  *
- * The check loads the page at the widths that matter on a phone and fails
- * on the defects that break a layout rather than on cosmetics:
+ * The check loads the one-screen page at the widths that matter on a phone
+ * and fails on the defects that break a layout rather than on cosmetics:
  *
  *   - the document scrolls sideways (content wider than the viewport),
  *   - a visible element extends past the viewport outside a deliberate
@@ -18,7 +18,7 @@
  *   bun run check:mobile -- --base-url http://127.0.0.1:3000
  *   bun run check:mobile -- --color-scheme dark
  *
- * The landing page is static, so one route covers it; pass --widths to
+ * The page is static, so one route covers it; pass --widths to
  * audit other sizes.
  *
  * Screenshots and a JSON report land in `.mobile-check/` by default.
