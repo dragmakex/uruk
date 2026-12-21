@@ -15,7 +15,7 @@ it("offers one copy button per command, never a download", async () => {
   }) as HTMLDialogElement;
   dialog.showModal = () => dialog.setAttribute("open", "");
   dialog.close = () => dialog.removeAttribute("open");
-  await user.click(screen.getByRole("button", { name: /Install plugin/ }));
+  await user.click(screen.getByRole("button", { name: "install" }));
   expect(dialog.open).toBe(true);
   const command = "/plugin install urukai --marketplace dragmakex/uruk";
   await user.click(screen.getByRole("button", { name: "Copy " + command }));
@@ -30,12 +30,12 @@ it("offers one copy button per command, never a download", async () => {
   expect(dialog.open).toBe(false);
 });
 
-it("keeps the Supervisor and eight unique, selectable roles", () => {
+it("keeps the Supervisor and six unique, selectable roles", () => {
   const { container } = render(<LandingPage />);
   const title = "Autonomous research team";
   expect(screen.getByRole("heading", { level: 1, name: title })).toBeVisible();
   expect(screen.getByRole("group", { name: title })).toBeVisible();
-  expect(container.querySelectorAll("svg.critter")).toHaveLength(8);
+  expect(container.querySelectorAll("svg.critter")).toHaveLength(6);
   const header = screen.getByRole("banner");
   const initialHeader = header.textContent;
   const initialCaption = screen.getByRole("status").textContent;
@@ -47,8 +47,6 @@ it("keeps the Supervisor and eight unique, selectable roles", () => {
     "Proximity",
     "Evolution",
     "Meta-review",
-    "Search",
-    "Tools",
   ]) {
     const b = screen.getByRole("button", { name });
     fireEvent.click(b);
@@ -57,7 +55,7 @@ it("keeps the Supervisor and eight unique, selectable roles", () => {
     expect(screen.getByRole("status")).toHaveTextContent(name);
   }
   expect(header.textContent).toBe(initialHeader);
-  fireEvent.keyDown(screen.getByRole("button", { name: "Tools" }), {
+  fireEvent.keyDown(screen.getByRole("button", { name: "Meta-review" }), {
     key: "ArrowRight",
   });
   expect(screen.getByRole("button", { name: "Supervisor" })).toHaveFocus();
@@ -71,5 +69,5 @@ it("paints the interface blue and white, never green", () => {
   );
   expect(css).not.toMatch(/mint|8be4d9|00655f|84e7d9|d9e8ea/i);
   expect(css).not.toMatch(/\.track\b/);
-  expect(css).toMatch(/@keyframes bob/);
+  expect(css).toMatch(/@keyframes orbit/);
 });

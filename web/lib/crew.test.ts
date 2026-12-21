@@ -1,6 +1,13 @@
 import { expect, it } from "vitest";
 import { specialists } from "./crew";
-it("has a distinct position for every specialist on both layouts", () => {
-  expect(new Set(specialists.map((s) => `${s.x},${s.y}`)).size).toBe(8);
-  expect(new Set(specialists.map((s) => `${s.mx},${s.my}`)).size).toBe(8);
+it("presents only the six core roles with distinct captions", () => {
+  expect(specialists.map((s) => s.name)).toEqual([
+    "Generation",
+    "Reflection",
+    "Ranking",
+    "Proximity",
+    "Evolution",
+    "Meta-review",
+  ]);
+  expect(new Set(specialists.map((s) => s.line)).size).toBe(6);
 });
