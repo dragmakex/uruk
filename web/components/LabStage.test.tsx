@@ -31,16 +31,20 @@ it("starts with the original Supervisor and wraps both ways by keyboard", () => 
   expect(lead).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByRole("status")).toHaveTextContent("Supervisor");
 });
-it("exchanges positions on drag without changing selection, then accepts a tap", () => {
+it("continues from a free drop without moving a neighbor or selecting on release", () => {
   render(<LabStage />);
   const a = screen.getByRole("button", { name: "Generation" });
   const b = screen.getByRole("button", { name: "Reflection" });
+  const neighbor = b.style.cssText;
   a.setPointerCapture = vi.fn();
+  a.style.setProperty("--rx", "0.4");
+  a.style.setProperty("--ry", "0.4");
+  a.style.setProperty("--turn", "0.25");
 
   a.parentElement!.getBoundingClientRect = () => new DOMRect(0, 0, 400, 400);
   a.getBoundingClientRect = () =>
-    new DOMRect(parseFloat(a.style.translate) || 0, 0, 60, 60);
-  b.getBoundingClientRect = () => new DOMRect(100, 0, 60, 60);
+    new DOMRect(parseFloat(a.style.translate) || 0, 170, 60, 60);
+  b.getBoundingClientRect = () => new DOMRect(125, 170, 60, 60);
   function pointer(type: string, clientX: number) {
     const event = new MouseEvent(type, { clientX, bubbles: true });
     fireEvent(
@@ -57,8 +61,12 @@ it("exchanges positions on drag without changing selection, then accepts a tap",
   expect(a.style.translate).toBe("100px 0px");
   pointer("pointerup", 100);
   fireEvent.click(a, { detail: 1 });
-  expect(a.style.getPropertyValue("--slot")).toBe("1");
-  expect(b.style.getPropertyValue("--slot")).toBe("0");
+  expect(a.style.translate).toBe("");
+  expect(parseFloat(a.style.getPropertyValue("--orbit-radius"))).toBeCloseTo(
+    70 / 160,
+  );
+  expect(parseFloat(a.style.getPropertyValue("--phase"))).toBeCloseTo(0.25);
+  expect(b.style.cssText).toBe(neighbor);
   expect(screen.getByRole("status")).toHaveTextContent("Supervisor");
   pointer("pointerdown", 100);
   pointer("pointerup", 102);

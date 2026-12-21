@@ -11,53 +11,21 @@ type Press = {
 
 type AgentEvent = PointerEvent<HTMLButtonElement>;
 
-function settle(button: HTMLButtonElement, from: DOMRect) {
-  if (
-    !button.animate ||
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  )
-    return;
-  const to = button.getBoundingClientRect();
-  button.animate(
-    [
-      { translate: `${from.left - to.left}px ${from.top - to.top}px` },
-      { translate: "0px 0px" },
-    ],
-    { duration: 360, easing: "cubic-bezier(.2,.82,.22,1)" },
-  );
-}
-
-// Swap the two orbital positions, not DOM nodes: focus and reading order stay intact.
-function drop(button: HTMLButtonElement, start: DOMRect, cancelled: boolean) {
-  const from = button.getBoundingClientRect();
-  button.style.removeProperty("translate");
-  if (!cancelled && !button.classList.contains("lead")) {
-    const stage = button.parentElement!;
-    const distance = (rect: DOMRect) =>
-      Math.hypot(rect.left - from.left, rect.top - from.top);
-    let nearest = button;
-    let best = distance(start);
-    for (const other of stage.querySelectorAll<HTMLButtonElement>(
-      ".agent:not(.lead)",
-    )) {
-      const gap = distance(other.getBoundingClientRect());
-      if (other !== button && gap < best) {
-        best = gap;
-        nearest = other;
-      }
-    }
-    if (nearest !== button) {
-      const before = nearest.getBoundingClientRect();
-      const slot = button.style.getPropertyValue("--slot");
-      button.style.setProperty(
-        "--slot",
-        nearest.style.getPropertyValue("--slot"),
-      );
-      nearest.style.setProperty("--slot", slot);
-      settle(nearest, before);
-    }
-  }
-  settle(button, from);
+// Invert the rounded orbit in globals.css at the actual release point.
+// Subtract the current turn so resuming the clock doesn't move the drop.
+function place(button: HTMLButtonElement, bounds: DOMRect) {
+  const rect = button.getBoundingClientRect();
+  const style = getComputedStyle(button);
+  const x =
+    ((rect.left + rect.width / 2 - bounds.left) / bounds.width - 0.5) /
+    Number(style.getPropertyValue("--rx"));
+  const y =
+    ((rect.top + rect.height / 2 - bounds.top) / bounds.height - 0.5) /
+    Number(style.getPropertyValue("--ry"));
+  const turn = Number(style.getPropertyValue("--turn"));
+  const phase = Math.atan2(y, x) / (2 * Math.PI) - turn;
+  button.style.setProperty("--phase", String(phase));
+  button.style.setProperty("--orbit-radius", String((x ** 4 + y ** 4) ** 0.25));
 }
 
 export function useOrbitDrag(pick: (i: number) => void) {
@@ -101,7 +69,10 @@ export function useOrbitDrag(pick: (i: number) => void) {
     if (!drag || drag.id !== e.pointerId) return;
     press.current = null;
     const button = e.currentTarget;
-    if (drag.moved) drop(button, drag.origin, i === undefined);
+    if (drag.moved) {
+      if (i !== undefined) place(button, drag.bounds);
+      button.style.removeProperty("translate");
+    }
     delete button.dataset.held;
     // A touch release can arrive without a compatibility click after dragging.
     consumed.current =
