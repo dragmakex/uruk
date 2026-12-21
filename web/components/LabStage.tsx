@@ -11,11 +11,6 @@ import { specialists } from "@/lib/crew";
 import { gesture } from "@/lib/gesture";
 import { portraits, supervisor } from "./Portrait";
 
-const arrow = (
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M4 12H20M13 5L20 12L13 19" />
-  </svg>
-);
 const team = [
   {
     name: "Supervisor",
@@ -61,12 +56,13 @@ export function LabStage() {
     pick(index, true);
   }
   return (
-    <div onKeyDown={navigate}>
+    <>
       <div
         ref={stage}
+        onKeyDown={navigate}
         className="stage"
         role="group"
-        aria-label="Research team"
+        aria-labelledby="team-heading"
       >
         {team.map((member, i) => {
           const lead = member.name === "Supervisor";
@@ -107,34 +103,10 @@ export function LabStage() {
           );
         })}
       </div>
-      <div className="talk">
-        <Button
-          unstyled
-          className="icon"
-          id="prev"
-          aria-label="Previous team member"
-          onClick={() => pick(selected - 1)}
-        >
-          {arrow}
-        </Button>
-        <div role="status" aria-atomic="true" className="caption">
-          <div className="name">{speaker.name}</div>
-          <p>{speaker.line}</p>
-        </div>
-        <Button
-          unstyled
-          className="icon"
-          id="next"
-          aria-label="Next team member"
-          onClick={() => pick(selected + 1)}
-        >
-          {arrow}
-        </Button>
+      <div className="talk" role="status" aria-atomic="true">
+        <div className="name">{speaker.name}</div>
+        <p>{speaker.line}</p>
       </div>
-      <p className="hint">
-        <b>Select a portrait or use the arrow keys.</b>
-        <span>Tap a portrait or use the arrows.</span>
-      </p>
-    </div>
+    </>
   );
 }
