@@ -1,0 +1,18 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "urukai",
+  "version": "0.1.0",
+  "description": "Research competing explanations, challenge the evidence and write a cited report in your agent.",
+  "author": {
+    "name": "dragmakex",
+    "url": "https://github.com/dragmakex"
+  },
+  "homepage": "https://urukai.app",
+  "repository": "https://github.com/dragmakex/uruk",
+  "keywords": [
+    "research",
+    "evidence",
+    "literature-review"
+  ],
+  "license": "MIT OR Apache-2.0"
+}
