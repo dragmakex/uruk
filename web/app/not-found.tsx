@@ -2,7 +2,7 @@ import { Button } from "@/components/Button";
 
 export default function NotFound() {
   return (
-    <div className="canvas canvas-narrow">
+    <main id="main">
       <div className="empty-state">
         <h1>Page not found</h1>
         <p>Nothing lives at this address.</p>
@@ -10,6 +10,6 @@ export default function NotFound() {
           Back to Urukai
         </Button>
       </div>
-    </div>
+    </main>
   );
 }

@@ -8,8 +8,7 @@
 <h1 align="center">Urukai</h1>
 
 <p align="center">
-  A local, autonomous research engine for agents. Runs in your terminal,
-  reports only evidence-backed findings, and stays on your machine.
+  Compare hypotheses, check sources and get a cited report in your coding agent.
 </p>
 
 <p align="center">
@@ -23,9 +22,27 @@
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/landing-dark.webp">
-  <img src="docs/assets/readme/landing-light.webp" alt="A Supervisor stands at the centre of six specialist agents: Generation, Reflection, Ranking, Proximity, Evolution and Meta-review." width="100%">
+  <img src="docs/assets/readme/landing-light.webp" alt="The Supervisor with eight animal scientists." width="100%">
 </picture>
 </p>
+
+## Get started
+
+Paste this in Claude Code (2.1.275 or newer):
+
+```text
+/plugin install urukai --marketplace dragmakex/uruk
+```
+
+[Other agents and older clients](plugins/urukai/README.md) · [Install commands](https://urukai.app/)
+
+Start a new session and ask: **Use Urukai to compare two explanations for urban heat islands. Cite the evidence.**
+
+The plugin uses the model, tools and permissions in your session. No Urukai binary, API key or additional endpoint is needed. It works through the roles in one session if your host cannot delegate. The host controls cost and tool access.
+
+## Optional local engine
+
+The rest of this guide describes the separate Rust CLI and MCP server. Use this path for durable SQLite projects, enforced budgets, resumable runs, exports and Dream-RSI policy learning. Installing the plugin alone does not run the engine.
 
 Give Urukai a research question. A deterministic supervisor coordinates six
 specialist roles that draft hypotheses, screen and review them, rank them in a
@@ -36,8 +53,8 @@ model endpoint you already have.
 ## What it does
 
 **Runs by itself.** After `start` there is no approval step. The supervisor
-narrowed exploration to fit the remaining budget, protected the reviews and the
-final report, and queued around temporary capacity limits. You can pause,
+narrows exploration to fit the remaining budget, protects the reviews and the
+final report, and queues around temporary capacity limits. You can pause,
 resume or cancel at any time.
 
 **Reports you can check.** Every claim carries its provenance: which source
@@ -51,7 +68,7 @@ metadata only, or unavailable — and the report repeats it.
 micro-USD ceiling and a wall-clock deadline are all enforced before each
 request. Everything already recorded stays exported, labelled partial.
 
-## Get started
+## Configure the engine
 
 You need the `urukai` binary (or Rust, pinned in `rust-toolchain.toml`) and an
 OpenAI-compatible model endpoint such as Ollama.

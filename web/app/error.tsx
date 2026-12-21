@@ -10,7 +10,7 @@ export default function GlobalError({
   reset: () => void;
 }) {
   return (
-    <div className="canvas canvas-narrow">
+    <main id="main">
       <div className="error-box" role="alert">
         <h1>Something went wrong</h1>
         <p>The page hit an unexpected error. Trying again usually clears it.</p>
@@ -18,6 +18,6 @@ export default function GlobalError({
           Try again
         </Button>
       </div>
-    </div>
+    </main>
   );
 }

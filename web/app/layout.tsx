@@ -1,29 +1,14 @@
 import type { Metadata, Viewport } from "next";
-import { JetBrains_Mono, Outfit } from "next/font/google";
 import type { ReactNode } from "react";
-import { InteractionFeedback } from "@/components/InteractionFeedback";
-import { SiteNav } from "@/components/SiteNav";
 import "./globals.css";
-
-/* Self-hosted at build time: no font request leaves the browser. */
-const display = Outfit({
-  subsets: ["latin"],
-  variable: "--font-outfit",
-  display: "swap",
-});
-const mono = JetBrains_Mono({
-  subsets: ["latin"],
-  variable: "--font-jetbrains",
-  display: "swap",
-});
 
 export const metadata: Metadata = {
   title: {
-    default: "Urukai — an autonomous research engine that runs on your machine",
+    default: "Urukai | Research in your coding agent",
     template: "%s | Urukai",
   },
   description:
-    "Download Urukai, point it at any OpenAI-compatible model, and run a Supervisor plus six specialist agents that draft, review and rank hypotheses — locally, with every source recorded.",
+    "Install the Urukai plugin to compare explanations, check sources and write a cited report in your coding agent.",
   icons: {
     icon: [
       { url: "/logo-dark.svg", media: "(prefers-color-scheme: light)" },
@@ -35,8 +20,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#edf0f6" },
-    { media: "(prefers-color-scheme: dark)", color: "#0c1224" },
+    { media: "(prefers-color-scheme: light)", color: "#f7f3e9" },
+    { media: "(prefers-color-scheme: dark)", color: "#0e1321" },
   ],
 };
 
@@ -56,24 +41,15 @@ const themeInit = `(function () {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html
-      lang="en"
-      data-theme="light"
-      className={`${display.variable} ${mono.variable}`}
-      suppressHydrationWarning
-    >
+    <html lang="en" data-theme="light" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
       </head>
       <body>
-        <div className="glass-backdrop" aria-hidden="true" />
         <a className="skip-link" href="#main">
           Skip to content
         </a>
-        <SiteNav />
-        <InteractionFeedback />
-
-        <main id="main">{children}</main>
+        {children}
       </body>
     </html>
   );

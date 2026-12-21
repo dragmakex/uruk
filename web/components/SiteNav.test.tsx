@@ -13,31 +13,17 @@ describe("SiteNav", () => {
     expect(lightMark).toHaveAttribute("alt", "");
     expect(darkMark).toHaveAttribute("src", "/logo-dark.svg");
     expect(darkMark).toHaveAttribute("alt", "");
-    expect(home).not.toHaveTextContent("URUKAI");
+    expect(home).toHaveTextContent("Urukai");
+    expect(
+      screen.getByRole("button", { name: "Install plugin" }),
+    ).toHaveAttribute("aria-haspopup", "dialog");
   });
-
-  it("anchors to the landing page's own sections", () => {
-    render(<SiteNav />);
-
-    for (const [label, hash] of [
-      ["Download", "#download"],
-      ["Quick start", "#quickstart"],
-      ["Roles", "#roles"],
-      ["Method", "#method"],
-      ["Integrations", "#integrations"],
-      ["Docs", "#docs"],
-    ] as const) {
-      expect(screen.getAllByRole("link", { name: label })[0]).toHaveAttribute("href", hash);
-    }
-  });
-
   it("links the public repository and keeps the theme switch", () => {
     render(<SiteNav />);
 
-    expect(screen.getByRole("link", { name: "Urukai on GitHub" })).toHaveAttribute(
-      "href",
-      "https://github.com/dragmakex/uruk",
-    );
+    expect(
+      screen.getByRole("link", { name: "Urukai on GitHub" }),
+    ).toHaveAttribute("href", "https://github.com/dragmakex/uruk");
     expect(screen.getByRole("button", { name: "Dark" })).toBeInTheDocument();
   });
 
