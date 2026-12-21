@@ -1,0 +1,25 @@
+{
+  "name": "urukai",
+  "version": "0.1.0",
+  "description": "Research competing explanations, challenge the evidence and write a cited report in your agent.",
+  "keywords": [
+    "pi-package",
+    "omp-plugin"
+  ],
+  "files": [
+    "plugins/urukai"
+  ],
+  "pi": {
+    "skills": [
+      "./plugins/urukai/skills"
+    ]
+  },
+  "omp": {
+    "skills": [
+      "./plugins/urukai/skills"
+    ]
+  },
+  "license": "MIT OR Apache-2.0",
+  "homepage": "https://urukai.app",
+  "repository": "https://github.com/dragmakex/uruk"
+}
