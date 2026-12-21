@@ -1,6 +1,6 @@
 # Urukai website
 
-The static page introduces the research team and shows host-specific plugin and skill commands. It never runs research or starts a download.
+The static page introduces the autonomous research team and shows host-specific plugin and skill commands. It never runs research or starts a download.
 
 ## Commands
 
@@ -28,4 +28,4 @@ is not used here).
 - `components/InstallPlugin.tsx` shows one copy action per command. Check commands against the [plugin guide](../plugins/urukai/README.md) in disposable host profiles.
 - `components/Portrait.tsx` contains the inline scientist illustrations and props. `lib/crew.ts` maps labels to desktop and phone positions. `lib/gesture.ts` animates selections unless reduced motion is enabled.
 - `components/LabStage.tsx` handles selection, focus and captions. With focus in the stage, use left/right, Home, End or Escape. Check every portrait and the native dialog in a real browser in both themes.
-- Header, dialog and role navigation share a 44px control height. Keep the hit areas stationary and float only the artwork. Check equal header alignment in both themes with `scripts/mobile-check.mjs`.
+- Header and dialog controls share a 44px control height. Keep the hit areas stationary and float only the artwork. Check equal header alignment in both themes with `scripts/mobile-check.mjs`.
