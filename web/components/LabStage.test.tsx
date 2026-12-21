@@ -1,44 +1,19 @@
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
-import { SPECIALISTS, SUPERVISOR } from "@/lib/crew";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { expect, it } from "vitest";
 import { LabStage } from "./LabStage";
-
-describe("LabStage", () => {
-  it("stands the Supervisor at the bench under her lab tag", () => {
-    render(<LabStage />);
-
-    const tag = screen.getByText((_, el) => el?.classList.contains("lab-lead-tag") === true);
-    expect(tag).toHaveTextContent(`00${SUPERVISOR.name} · ${SUPERVISOR.label}`);
-    const lead = tag.closest("figure")!;
-    expect(lead.querySelector("svg.portrait")).toHaveAttribute("data-agent", "supervisor");
+it("starts with the original Supervisor and wraps both ways", () => {
+  render(<LabStage />);
+  const lead = screen.getByRole("button", {
+    name: "Supervisor",
+    pressed: true,
   });
-
-  it("shows all six specialists with codes and role labels", () => {
-    render(<LabStage />);
-
-    const orbit = document.querySelector<HTMLElement>(".lab-orbit")!;
-    const chips = within(orbit).getAllByText(/^\d{2}$/);
-    expect(chips).toHaveLength(6);
-
-    SPECIALISTS.forEach((member, index) => {
-      const chip = chips[index]!.closest<HTMLElement>(".lab-chip")!;
-      expect(chip).toHaveTextContent(member.code);
-      expect(chip).toHaveTextContent(member.label);
-      expect(chip.querySelector("svg.portrait")).toHaveAttribute(
-        "data-agent",
-        member.role,
-      );
-      // Each specialist rides its own accent, handed to the stylesheet.
-      expect(chip.getAttribute("style")).toContain(`--accent: ${member.accent}`);
-    });
-  });
-
-  it("keeps the whole workshop decorative", () => {
-    render(<LabStage />);
-
-    const stage = document.querySelector<HTMLElement>(".lab-stage")!;
-    // The bench drawing carries no accessible content; the roster is named
-    // by the chips' text.
-    expect(stage.querySelector("svg.lab-bench")).toHaveAttribute("aria-hidden", "true");
-  });
+  expect(lead.querySelector("img")).toHaveAttribute(
+    "src",
+    "/images/supervisor.webp",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Previous team member" }));
+  expect(screen.getByRole("status")).toHaveTextContent("Tools");
+  fireEvent.click(screen.getByRole("button", { name: "Next team member" }));
+  expect(lead).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByText("1/8 met")).toBeVisible();
 });

@@ -1,0 +1,20 @@
+{
+  "name": "urukai",
+  "interface": {
+    "displayName": "Urukai"
+  },
+  "plugins": [
+    {
+      "name": "urukai",
+      "source": {
+        "source": "local",
+        "path": "./plugins/urukai"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

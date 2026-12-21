@@ -40,18 +40,15 @@ export function ThemeToggle() {
 
   function toggle() {
     const next: Theme = (theme ?? resolveTheme()) === "dark" ? "light" : "dark";
-    applyThemeWithFeedback(
-      buttonRef.current,
-      () => {
-        document.documentElement.dataset.theme = next;
-        try {
-          localStorage.setItem(STORAGE_KEY, next);
-        } catch {
-          // Private-mode storage failures only lose persistence, not the toggle.
-        }
-        setTheme(next);
-      },
-    );
+    applyThemeWithFeedback(buttonRef.current, () => {
+      document.documentElement.dataset.theme = next;
+      try {
+        localStorage.setItem(STORAGE_KEY, next);
+      } catch {
+        // Private-mode storage failures only lose persistence, not the toggle.
+      }
+      setTheme(next);
+    });
   }
 
   const isDark = theme === "dark";
@@ -60,10 +57,9 @@ export function ThemeToggle() {
   return (
     <Button
       ref={buttonRef}
-      variant="outline"
-      size="xs"
+      unstyled
       onClick={toggle}
-      className="theme-toggle-btn"
+      className="icon theme-toggle-btn"
       aria-label={nextLabel}
       title={isDark ? "Switch to light mode" : "Switch to dark mode"}
     >

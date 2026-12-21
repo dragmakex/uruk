@@ -1,0 +1,16 @@
+{
+  "name": "urukai",
+  "owner": {
+    "name": "dragmakex"
+  },
+  "plugins": [
+    {
+      "name": "urukai",
+      "description": "Research competing explanations, challenge the evidence and write a cited report in your agent.",
+      "source": "./plugins/urukai"
+    }
+  ],
+  "metadata": {
+    "description": "Research competing explanations, challenge the evidence and write a cited report in your agent."
+  }
+}

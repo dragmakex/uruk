@@ -1,0 +1,34 @@
+{
+  "name": "urukai",
+  "version": "0.1.0",
+  "description": "Research competing explanations, challenge the evidence and write a cited report in your agent.",
+  "author": {
+    "name": "dragmakex",
+    "url": "https://github.com/dragmakex"
+  },
+  "homepage": "https://urukai.app",
+  "repository": "https://github.com/dragmakex/uruk",
+  "keywords": [
+    "research",
+    "evidence",
+    "literature-review"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Urukai",
+    "shortDescription": "Compare claims with evidence",
+    "capabilities": ["Research", "Source comparison"],
+    "composerIcon": "./assets/logo.svg",
+    "supportURL": "https://github.com/dragmakex/uruk/issues",
+    "longDescription": "Research competing explanations, challenge the evidence and write a cited report in your agent.",
+    "developerName": "dragmakex",
+    "websiteURL": "https://urukai.app",
+    "category": "Productivity",
+    "defaultPrompt": [
+      "Compare two explanations for urban heat islands using published evidence."
+    ],
+    "brandColor": "#00655F",
+    "logo": "./assets/logo.svg"
+  },
+  "license": "MIT OR Apache-2.0"
+}

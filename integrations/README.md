@@ -1,4 +1,6 @@
-# Urukai host integrations
+# Urukai engine integrations
+
+For the **agent-native plugin** without a binary, use the [plugin guide](../plugins/urukai/README.md). The adapters below are for the optional local engine.
 
 One engine, every agent host. This directory holds per-host configuration and
 the real-client tests that verify them. `docs/AGENT_INTEGRATIONS.md` is the normative
