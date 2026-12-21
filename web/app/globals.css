@@ -3,6 +3,7 @@
 }
 html {
   --bg: #0c1224;
+  --dot: rgba(126, 156, 220, 0.2);
   --ink: #dbe3f5;
   --sub: #8da0cd;
   --line: rgba(104, 133, 196, 0.4);
@@ -21,6 +22,7 @@ html {
 }
 html[data-theme="light"] {
   --bg: #edf0f6;
+  --dot: rgba(30, 51, 102, 0.22);
   --ink: #1a2747;
   --sub: #485c82;
   --line: rgba(44, 74, 134, 0.35);
@@ -49,6 +51,15 @@ body {
     BlinkMacSystemFont,
     system-ui,
     sans-serif;
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+  background-size: 26px 26px;
 }
 h1,
 h2,
