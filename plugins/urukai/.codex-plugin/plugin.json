@@ -16,7 +16,10 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Urukai",
-    "shortDescription": "Compare ideas and check sources",
+    "shortDescription": "Compare claims with evidence",
+    "capabilities": ["Research", "Source comparison"],
+    "composerIcon": "./assets/logo.svg",
+    "supportURL": "https://github.com/dragmakex/uruk/issues",
     "longDescription": "Research competing explanations, challenge the evidence and write a cited report in your agent.",
     "developerName": "dragmakex",
     "websiteURL": "https://urukai.app",

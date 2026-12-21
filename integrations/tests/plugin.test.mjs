@@ -41,6 +41,14 @@ for (const [catalog, manifest] of [
     },
   );
 }
+test("Codex listing includes short copy and both packaged icons", () => {
+  const listing = json("plugins/urukai/.codex-plugin/plugin.json").interface;
+  assert.ok(listing.shortDescription.length <= 30);
+  assert.ok(listing.capabilities.length > 0);
+  for (const path of [listing.logo, listing.composerIcon]) {
+    assert.match(read(`plugins/urukai/${path}`), /<svg /);
+  }
+});
 test("Pi and Oh My Pi share the standalone skill", () => {
   for (const host of ["pi", "omp"])
     assert.match(
