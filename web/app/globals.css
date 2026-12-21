@@ -833,6 +833,11 @@ code {
   color: var(--mint);
   padding-top: 5px;
 }
+.fallback {
+  font-size: 13px;
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
 blockquote {
   margin: 6px 0 16px;
   color: var(--sub);

@@ -12,13 +12,17 @@ function marketplace(prefix: string, install = "install") {
 function skill(agent: string) {
   return [`npx skills add ${repo} --skill urukai -a ${agent}`];
 }
-const hosts = [
+const hosts: { name: string; commands: string[]; fallback?: string }[] = [
   {
     name: "Claude Code",
     commands: [`/plugin install urukai --marketplace ${repo}`],
   },
   { name: "Codex", commands: marketplace("codex plugin", "add") },
-  { name: "GitHub Copilot CLI", commands: marketplace("copilot plugin") },
+  {
+    name: "GitHub Copilot CLI",
+    commands: marketplace("copilot plugin", "install"),
+    fallback: "copilot plugin install dragmakex/uruk:plugins/urukai",
+  },
   { name: "Oh My Pi", commands: marketplace("omp plugin") },
   { name: "Pi", commands: [`pi install git:github.com/${repo}`] },
   { name: "OpenCode", commands: skill("opencode") },
@@ -106,6 +110,11 @@ export function InstallPlugin() {
         <div className="feedback" aria-live="polite">
           {feedback}
         </div>
+        {host.fallback && (
+          <p className="fallback">
+            Or without registering the marketplace: <code>{host.fallback}</code>
+          </p>
+        )}
         <p>Start a new session and try:</p>
         <blockquote>
           Use Urukai to compare two explanations for urban heat islands. Cite
