@@ -5,7 +5,7 @@ export default function LandingPage() {
     <>
       <SiteNav />
       <main id="main">
-        <h1>Meet the research team</h1>
+        <h1>Research team</h1>
         <LabStage />
       </main>
     </>

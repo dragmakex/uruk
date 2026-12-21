@@ -99,7 +99,8 @@ export function InstallPlugin() {
           <div className="command" key={command}>
             <code>{command}</code>
             <Button
-              unstyled
+              variant="outline"
+              size="sm"
               aria-label={"Copy " + command}
               onClick={() => copy(command, i)}
             >

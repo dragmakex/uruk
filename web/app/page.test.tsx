@@ -33,6 +33,10 @@ it("offers one copy button per command, never a download", async () => {
 it("keeps the Supervisor and eight unique, selectable roles", () => {
   const { container } = render(<LandingPage />);
   expect(container.querySelectorAll("svg.critter")).toHaveLength(8);
+  const header = screen.getByRole("banner");
+  const initialHeader = header.textContent;
+  const initialCaption = screen.getByRole("status").textContent;
+  expect(header).not.toHaveTextContent(/\d+\s*\/\s*\d+/);
   for (const name of [
     "Generation",
     "Reflection",
@@ -49,13 +53,12 @@ it("keeps the Supervisor and eight unique, selectable roles", () => {
     expect(b).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("status")).toHaveTextContent(name);
   }
-  expect(screen.getByText("8/8")).toBeVisible();
-  expect(screen.getByText("8/8").closest("header")).toBeTruthy();
+  expect(header.textContent).toBe(initialHeader);
   fireEvent.keyDown(screen.getByRole("button", { name: "Tools" }), {
     key: "ArrowRight",
   });
   expect(screen.getByRole("button", { name: "Supervisor" })).toHaveFocus();
-  expect(screen.getByRole("status")).toHaveTextContent("met everyone");
+  expect(screen.getByRole("status").textContent).toBe(initialCaption);
 });
 
 it("paints the interface blue and white, never green", () => {

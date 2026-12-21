@@ -1,6 +1,5 @@
 "use client";
 import { Button } from "./Button";
-import { publishMet } from "./MetCount";
 import {
   useRef,
   useState,
@@ -20,7 +19,7 @@ const arrow = (
 const team = [
   {
     name: "Supervisor",
-    line: "I lead the research. Let me introduce my team.",
+    line: "I guide the research and weigh the evidence.",
   },
   ...specialists,
 ] as const;
@@ -28,11 +27,7 @@ const team = [
 export function LabStage() {
   const stage = useRef<HTMLDivElement>(null);
   const [selected, select] = useState(0);
-  const [visited, visit] = useState(new Set<number>());
   const speaker = team[selected]!;
-  useEffect(() => {
-    publishMet(visited.size);
-  }, [visited.size]);
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     function stop() {
@@ -48,7 +43,6 @@ export function LabStage() {
     const i = (index + team.length) % team.length;
     const button = stage.current!.querySelectorAll("button")[i]!;
     select(i);
-    if (i && !visited.has(i)) visit(new Set(visited).add(i));
     if (focus) button.focus({ preventScroll: true });
     gesture(button, i);
   }
@@ -67,14 +61,7 @@ export function LabStage() {
     pick(index, true);
   }
   return (
-    <div
-      onKeyDown={navigate}
-      style={
-        "tone" in speaker
-          ? ({ "--accent": speaker.tone } as CSSProperties)
-          : undefined
-      }
-    >
+    <div onKeyDown={navigate}>
       <div
         ref={stage}
         className="stage"
@@ -86,7 +73,6 @@ export function LabStage() {
           const style = lead
             ? undefined
             : ({
-                "--tone": member.tone,
                 "--fur": member.fur,
                 "--x": member.x + "%",
                 "--y": member.y + "%",
@@ -116,9 +102,7 @@ export function LabStage() {
                   <span className="actor">{portraits[member.name]}</span>
                 </span>
               )}
-              <span className="label">
-                {lead ? <strong>Supervisor</strong> : member.name}
-              </span>
+              <span className="label">{member.name}</span>
             </Button>
           );
         })}
@@ -133,13 +117,9 @@ export function LabStage() {
         >
           {arrow}
         </Button>
-        <div role="status" aria-atomic="true" style={{ display: "contents" }}>
+        <div role="status" aria-atomic="true" className="caption">
           <div className="name">{speaker.name}</div>
-          <p>
-            {!selected && visited.size === specialists.length
-              ? "You’ve met everyone. I decide which question we tackle next."
-              : speaker.line}
-          </p>
+          <p>{speaker.line}</p>
         </div>
         <Button
           unstyled
@@ -151,12 +131,10 @@ export function LabStage() {
           {arrow}
         </Button>
       </div>
-      <div className="foot">
-        <p className="hint">
-          <b>Select a portrait or use the arrow keys.</b>
-          <span>Tap a portrait or use the arrows.</span>
-        </p>
-      </div>
+      <p className="hint">
+        <b>Select a portrait or use the arrow keys.</b>
+        <span>Tap a portrait or use the arrows.</span>
+      </p>
     </div>
   );
 }

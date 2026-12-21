@@ -9,8 +9,8 @@
  *   - a visible element extends past the viewport outside a deliberate
  *     horizontal scroller,
  *   - the global navigation overlaps, wraps, or grows past 80px,
- *   - any visible control is smaller than WCAG 2.5.8's 24px minimum,
- *   - a button is smaller than the 40px touch target this UI promises,
+ *   - a control is smaller than the 44px target,
+ *   - header controls have different heights or top edges,
  *   - `nowrap` text is clipped without an ellipsis.
  *
  * Usage:
@@ -101,7 +101,6 @@ function auditPage() {
     navItems: [],
     navGap: null,
     undersized: [],
-    smallButtons: [],
     clipped: [],
     blocked:
       Boolean(
@@ -192,6 +191,8 @@ function auditPage() {
         return {
           label:
             (el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 40),
+          top: rect.top,
+          height: rect.height,
           left: Math.round(rect.left),
           right: Math.round(rect.right),
         };
@@ -244,10 +245,8 @@ function auditPage() {
       width: Math.round(rect.width),
       height: Math.round(rect.height),
     };
-    if (rect.width < 24 || rect.height < 24) {
+    if (rect.width < 44 || rect.height < 44) {
       results.undersized.push(item);
-    } else if (item.className.includes("btn") && rect.height < 40) {
-      results.smallButtons.push(item);
     }
   }
 
@@ -297,6 +296,15 @@ function evaluate(result, width) {
           .join(", "),
     );
   }
+  if (
+    result.navItems.some(
+      (item) =>
+        item.height !== result.navItems[0].height ||
+        item.top !== result.navItems[0].top,
+    )
+  ) {
+    failures.push("header controls differ in height or alignment");
+  }
   if (result.navHeight > 80) {
     failures.push(`navigation is ${result.navHeight}px tall (max 80px)`);
   }
@@ -313,19 +321,10 @@ function evaluate(result, width) {
   }
   if (result.undersized.length > 0) {
     failures.push(
-      `${result.undersized.length} control(s) below 24px: ` +
+      `${result.undersized.length} control(s) below 44px: ` +
         result.undersized
           .slice(0, 3)
           .map((item) => `${item.tag} ${item.width}x${item.height}`)
-          .join(", "),
-    );
-  }
-  if (width <= 767 && result.smallButtons.length > 0) {
-    failures.push(
-      `${result.smallButtons.length} button(s) below 40px: ` +
-        result.smallButtons
-          .slice(0, 3)
-          .map((item) => `${item.label || item.className} ${item.height}px`)
           .join(", "),
     );
   }

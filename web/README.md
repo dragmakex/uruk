@@ -26,5 +26,6 @@ is not used here).
 
 - `app/page.tsx` composes `SiteNav` and `LabStage`. The layout applies the theme before paint.
 - `components/InstallPlugin.tsx` shows one copy action per command. Check commands against the [plugin guide](../plugins/urukai/README.md) in disposable host profiles.
-- `components/Portrait.tsx` contains the inline scientist illustrations and props. `components/MetCount.tsx` mirrors stage progress into the header count. `lib/crew.ts` maps labels to desktop and phone positions. `lib/gesture.ts` animates selections unless reduced motion is enabled.
-- `components/LabStage.tsx` handles selection, focus, progress and captions. With focus in the stage, use left/right, Home, End or Escape. Check every portrait and the native dialog in a real browser in both themes.
+- `components/Portrait.tsx` contains the inline scientist illustrations and props. `lib/crew.ts` maps labels to desktop and phone positions. `lib/gesture.ts` animates selections unless reduced motion is enabled.
+- `components/LabStage.tsx` handles selection, focus and captions. With focus in the stage, use left/right, Home, End or Escape. Check every portrait and the native dialog in a real browser in both themes.
+- Header, dialog and role navigation share a 44px control height. Keep the hit areas stationary and float only the artwork. Check equal header alignment in both themes with `scripts/mobile-check.mjs`.
