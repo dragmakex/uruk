@@ -60,7 +60,7 @@ export function InstallPlugin() {
           dialog.current?.showModal();
         }}
       >
-        install
+        INSTALL
       </Button>
       <dialog aria-labelledby="install-title" ref={dialog}>
         <div className="title">
