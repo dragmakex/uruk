@@ -14,7 +14,7 @@ describe("SiteNav", () => {
     expect(darkMark).toHaveAttribute("src", "/logo-dark.svg");
     expect(darkMark).toHaveAttribute("alt", "");
     expect(home).toHaveTextContent("Urukai");
-    expect(screen.getByRole("button", { name: "install" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "INSTALL" })).toHaveAttribute(
       "aria-haspopup",
       "dialog",
     );

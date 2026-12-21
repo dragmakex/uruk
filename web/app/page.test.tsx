@@ -15,7 +15,7 @@ it("offers one copy button per command, never a download", async () => {
   }) as HTMLDialogElement;
   dialog.showModal = () => dialog.setAttribute("open", "");
   dialog.close = () => dialog.removeAttribute("open");
-  await user.click(screen.getByRole("button", { name: "install" }));
+  await user.click(screen.getByRole("button", { name: "INSTALL" }));
   expect(dialog.open).toBe(true);
   const command = "/plugin install urukai --marketplace dragmakex/uruk";
   await user.click(screen.getByRole("button", { name: "Copy " + command }));
