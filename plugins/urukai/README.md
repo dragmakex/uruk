@@ -29,6 +29,12 @@ copilot plugin marketplace add dragmakex/uruk
 copilot plugin install urukai@urukai
 ```
 
+Or without registering the marketplace (deprecated by GitHub):
+
+```sh
+copilot plugin install dragmakex/uruk:plugins/urukai
+```
+
 ### Oh My Pi
 
 ```sh
