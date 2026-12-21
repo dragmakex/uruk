@@ -7,8 +7,6 @@ const poses = [
   [-2, -1, -3],
   [0, -2, 2],
   [0, 2, 0],
-  [-3, -1, -3],
-  [1, -2, 3],
 ] as const;
 export function gesture(b: HTMLButtonElement, i: number) {
   if (
@@ -19,7 +17,11 @@ export function gesture(b: HTMLButtonElement, i: number) {
   const actor = b.querySelector(".actor");
   if (!actor) return;
   for (const animation of actor.getAnimations({ subtree: true }))
-    animation.cancel();
+    if (
+      !(animation instanceof CSSAnimation) &&
+      !(animation instanceof CSSTransition)
+    )
+      animation.cancel();
   const [x, y, angle] = poses[i]!;
   const tween = { duration: 540, easing: "cubic-bezier(.27,.58,.47,1)" };
   actor.animate(
@@ -28,12 +30,7 @@ export function gesture(b: HTMLButtonElement, i: number) {
     },
     tween,
   );
-  if (!i) {
-    actor
-      .querySelector(".spark")
-      ?.animate({ transform: ["none", "scale(1.15)", "none"] }, tween);
-    return;
-  }
+  if (!i) return;
   actor
     .querySelector(".eyes")
     ?.animate(

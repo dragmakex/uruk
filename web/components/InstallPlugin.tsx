@@ -60,7 +60,7 @@ export function InstallPlugin() {
           dialog.current?.showModal();
         }}
       >
-        Install plugin
+        install
       </Button>
       <dialog aria-labelledby="install-title" ref={dialog}>
         <div className="title">
@@ -109,7 +109,7 @@ export function InstallPlugin() {
           </div>
         ))}
         <div className="feedback" aria-live="polite">
-          {feedback}
+          <span key={feedback}>{feedback}</span>
         </div>
         {host.fallback && (
           <p className="fallback">

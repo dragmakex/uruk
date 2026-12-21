@@ -196,7 +196,7 @@ select {
   opacity: 0.78;
 }
 main {
-  width: min(95vw, 1140px, max(660px, 117svh));
+  width: min(95vw, 1140px, max(660px, 105svh));
   margin: auto;
   container-type: inline-size;
   text-align: center;
@@ -206,7 +206,7 @@ main > h1 {
 }
 .stage {
   position: relative;
-  aspect-ratio: 100/53;
+  aspect-ratio: 100/62;
   margin: 0 auto 2cqw;
   isolation: isolate;
 }
@@ -216,21 +216,30 @@ main > h1 {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  transform: translate(-50%, -50%);
-  left: var(--x);
-  top: var(--y);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   width: 13%;
   border-radius: var(--radius);
 }
 .agent:not(.lead) {
   z-index: 1;
+  --start: calc((var(--slot) + 2) * 100% / var(--count));
+  offset-path: inset(11% round 23%);
+  offset-rotate: 0deg;
+  offset-distance: var(--start);
 }
 .agent:not(.lead):is(:hover, :focus-visible, [aria-pressed="true"]) {
   z-index: 2;
 }
+.stage .agent[data-held] {
+  cursor: grabbing;
+  z-index: 3;
+}
 .disc {
   position: relative;
-  width: 9.4cqw;
+  width: 9cqw;
   aspect-ratio: 1;
   border-radius: 50%;
   background: var(--halo);
@@ -254,10 +263,6 @@ main > h1 {
   width: 46%;
   transform-origin: 42% 91%;
   opacity: 0;
-}
-.flip .prop {
-  right: auto;
-  left: -16%;
 }
 .label {
   margin-top: 6px;
@@ -284,31 +289,28 @@ main > h1 {
   opacity: 1;
 }
 .lead {
-  width: 49%;
+  width: 32%;
   left: 50%;
-  top: auto;
-  bottom: 2.5%;
-  transform: translateX(-50%);
-  clip-path: polygon(
-    24% -5%,
-    76% -5%,
-    90% 50%,
-    100% 74%,
-    100% 105%,
-    0 105%,
-    0 74%,
-    10% 50%
-  );
+  top: 50%;
+  transform: translate(-50%, -50%);
 }
 .lead .actor {
   height: auto;
   transform-origin: 50% 100%;
 }
+.lead picture,
 .lead img {
   width: 100%;
   height: auto;
   display: block;
-  filter: drop-shadow(0 1px 0 #c6edffad);
+}
+.lead .hand {
+  display: none;
+  position: absolute;
+  width: 15.2091%;
+  top: 39%;
+  left: 64.6388%;
+  transform-origin: 58.75% 93.4524%;
 }
 .lead .label {
   padding-inline: 16px;
@@ -319,8 +321,9 @@ main > h1 {
 }
 .lead .spark {
   position: absolute;
-  width: 9%;
+  width: 10%;
   height: auto;
+  overflow: visible;
   top: 24%;
   left: 74%;
   color: var(--accent);
@@ -353,28 +356,143 @@ main > h1 {
   font-weight: 600;
   color: var(--accent);
 }
-@media (prefers-reduced-motion: no-preference) {
-  .disc {
-    animation: bob calc(5.4s + var(--i) * 0.35s) ease-in-out infinite;
-    animation-delay: calc(var(--i) * -0.7s);
+@media (prefers-reduced-motion: reduce) {
+  .motion {
+    display: none;
   }
-  @keyframes bob {
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes orbit {
+    from {
+      offset-distance: var(--start);
+    }
+    to {
+      offset-distance: calc(var(--start) + 100%);
+    }
+  }
+  @keyframes point {
+    0%,
+    62%,
+    100% {
+      transform: rotate(0deg);
+    }
+    73% {
+      transform: rotate(-2.6deg);
+    }
+    84% {
+      transform: rotate(2.4deg);
+    }
+  }
+  @keyframes twinkle {
     0%,
     100% {
-      translate: 0 0;
+      opacity: 0.56;
+      transform: scale(0.78) rotate(-8deg);
     }
     50% {
-      translate: 0 -4px;
+      opacity: 1;
+      transform: scale(1.09) rotate(5deg);
     }
   }
-  .agent:is(:focus-visible, :hover) .disc {
+  @keyframes appear {
+    from {
+      opacity: 0;
+      transform: translateY(5px);
+    }
+  }
+  .agent:not(.lead) {
+    animation: orbit 120s linear infinite;
+  }
+  .lead .hand {
+    display: block;
+    animation: point 5.2s ease-in-out infinite;
+  }
+  .spark path {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: twinkle 2.6s ease-in-out infinite;
+  }
+  .spark path + path {
+    animation-delay: -1.3s;
+  }
+  .stage:has(.agent:is(:focus-visible, [data-held])) .agent:not(.lead),
+  body:has(.motion[data-paused="true"], dialog[open])
+    .stage
+    :is(.agent, .hand, .spark path) {
     animation-play-state: paused;
   }
+  @media (hover: hover) {
+    .stage:has(.agent:hover) .agent:not(.lead) {
+      animation-play-state: paused;
+    }
+    .agent:hover .disc {
+      scale: 1.04;
+    }
+  }
+  .talk > *,
+  .command,
+  .feedback span,
+  .theme-toggle-icon,
+  .motion svg {
+    animation: appear 220ms var(--ease-spring);
+  }
+  .feedback span {
+    display: block;
+  }
+  header,
+  main {
+    animation: appear 380ms var(--ease-spring);
+  }
   .btn,
-  .icon {
+  .icon,
+  select,
+  .label,
+  .disc,
+  .prop,
+  .lead .actor,
+  .brand img {
     transition:
-      background-color 0.16s,
-      opacity 0.16s;
+      background-color 180ms,
+      color 180ms,
+      opacity 160ms,
+      scale 220ms var(--ease-spring),
+      box-shadow 180ms;
+  }
+  .agent[data-held] .disc,
+  .lead[data-held] .actor {
+    scale: 1.04;
+  }
+  :is(.btn, .icon, .brand):active {
+    scale: 0.97;
+  }
+  dialog,
+  dialog::backdrop {
+    transition:
+      opacity 180ms,
+      transform 240ms var(--ease-spring),
+      display 240ms allow-discrete,
+      overlay 240ms allow-discrete;
+  }
+  dialog:not([open]),
+  dialog:not([open])::backdrop {
+    opacity: 0;
+  }
+  dialog:not([open]) {
+    transform: translateY(8px) scale(0.98);
+  }
+  @starting-style {
+    dialog[open],
+    dialog[open]::backdrop {
+      opacity: 0;
+    }
+    dialog[open] {
+      transform: translateY(8px) scale(0.98);
+    }
+  }
+  :root[data-theme-transition] :is(body, .talk, .disc, header .icon) {
+    transition:
+      background-color 280ms,
+      color 280ms;
   }
 }
 @media (hover: hover) {
@@ -463,6 +581,7 @@ dialog a {
     height: 30px;
   }
   .install {
+    min-width: 80px;
     padding-inline: 12px;
     font-size: 0.9375rem;
   }
@@ -474,20 +593,19 @@ dialog a {
     margin: 4cqw auto 6cqw;
   }
   .agent:not(.lead) {
-    left: var(--mx);
-    top: var(--my);
-    width: 26%;
+    offset-path: inset(11% 15% round 16%);
+    width: 28%;
   }
   .disc {
-    width: 16.5cqw;
+    width: 16cqw;
   }
   .label {
     font-size: clamp(0.8125rem, 3.4cqw, 0.9375rem);
-    padding: 2px 4px;
+    padding: 2px;
   }
   .lead {
-    width: 58%;
-    bottom: 27%;
+    width: 37%;
+    top: 52%;
   }
   .talk {
     width: calc(100% - 24px);
@@ -508,7 +626,7 @@ dialog a {
     font-size: 0.8125rem;
   }
 }
-@media (max-width: 370px) {
+@media (max-width: 380px) {
   .brand {
     justify-content: center;
   }
@@ -524,9 +642,6 @@ dialog a {
   .stage {
     margin: 4cqw auto;
     aspect-ratio: 100/108;
-  }
-  .lead {
-    width: 54%;
   }
   .talk {
     min-height: 88px;

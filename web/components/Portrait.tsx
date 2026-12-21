@@ -3,13 +3,30 @@ import Image from "next/image";
 
 export const supervisor = (
   <>
+    <picture>
+      <source
+        media="(prefers-reduced-motion: no-preference)"
+        srcSet="/images/supervisor-base.webp"
+      />
+      <Image
+        src="/images/supervisor.webp"
+        alt=""
+        width={1052}
+        height={800}
+        unoptimized
+        loading="eager"
+        draggable={false}
+      />
+    </picture>
     <Image
-      src="/images/supervisor.webp"
+      className="hand"
+      src="/images/hand.webp"
       alt=""
-      width={1052}
-      height={800}
+      width={160}
+      height={336}
       unoptimized
-      preload
+      loading="eager"
+      draggable={false}
     />
     <svg
       className="spark"
@@ -17,7 +34,8 @@ export const supervisor = (
       viewBox="0 0 60 60"
       fill="currentColor"
     >
-      <path d="M23 7Q25 30 43 32Q25 34 23 57Q21 34 3 32Q21 30 23 7M46 0Q48 12 57 13Q48 14 46 26Q44 14 35 13Q44 12 46 0" />
+      <path d="M23 7Q25 30 43 32Q25 34 23 57Q21 34 3 32Q21 30 23 7" />
+      <path d="M46 0Q48 12 57 13Q48 14 46 26Q44 14 35 13Q44 12 46 0" />
     </svg>
   </>
 );
@@ -409,105 +427,6 @@ export const portraits = {
             d="M43 32L51 44L71 27"
           />
           <path d="M39 52L67 58M37 61L53 64" />
-          {paw}
-        </g>
-      </svg>
-    </>
-  ),
-  Search: (
-    <>
-      <Scientist id="hem-Search">
-        <path d="M48 67Q46 25 100 24Q154 25 152 67L145 96L124 117L110 126H90L76 117L55 96Z" />
-        <Pair>
-          <g className="ear">
-            <path fill="#533c39" d="M58 43Q25 37 25 102Q29 122 50 106L54 77Z" />
-            <path d="M46 52L32 99L33 69Z" stroke="none" fill="#806055" />
-          </g>
-          <path
-            fill="#fff3dd"
-            stroke="none"
-            d="M100 27L91 58L95 74L73 96L73 110L92 124H100Z"
-          />
-          <path
-            d="M59 60Q66 51 84 59"
-            fill="none"
-            stroke="#553633"
-            strokeWidth="5"
-          />
-        </Pair>
-        <Eyes iris="#85503a" wide />
-        <path
-          fill="#fff0dc"
-          d="M77 101L83 87H117L123 101L119 116H81Z"
-          strokeWidth="2"
-        />
-        {muzzle}
-      </Scientist>
-      <svg aria-hidden="true" className="prop" viewBox="0 0 100 110">
-        <g
-          stroke="#11152b"
-          strokeWidth="4.2"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-          fill="#11152b"
-        >
-          <path fill="#96d6ff" d="M50 39L60 47L33 89Q30 94 23 89T20 81Z" />
-          <circle cx="62" cy="31" r="27" fill="#7891b5" />
-          <circle cx="62" cy="31" r="20" fill="#a5dcff" />
-          <path
-            d="M50 29Q54 20 61 19"
-            stroke="#fff"
-            strokeWidth="5"
-            fill="none"
-          />
-          {paw}
-        </g>
-      </svg>
-    </>
-  ),
-  Tools: (
-    <>
-      <Scientist id="hem-Tools">
-        <Pair>
-          <g className="ear">
-            <path d="M49 61Q26 29 38 12Q58 13 78 39Z" />
-            <path fill="#28344c" d="M50 46L42 21L66 36Z" />
-          </g>
-        </Pair>
-        <path d="M44 60Q58 25 100 26Q142 25 156 60L172 94L158 91L164 102L118 119L110 124H90L82 119L36 102L42 91L28 94Z" />
-        <Pair>
-          <path
-            stroke="none"
-            fill="#ebeff7"
-            d="M34 89L63 52L88 56L100 87V122L48 101L65 95ZM83 35L100 58V26Z"
-          />
-          <path
-            stroke="none"
-            fill="#222c40"
-            d="M39 79L66 58L92 69L100 87L80 96L54 93L63 88L44 90L58 80Z"
-          />
-        </Pair>
-        <path
-          d="M79 100L100 78L121 100L112 119H88Z"
-          stroke="none"
-          fill="#e7edf4"
-        />
-        <Eyes iris="#708fbc" />
-        {muzzle}
-      </Scientist>
-      <svg aria-hidden="true" className="prop" viewBox="0 0 100 110">
-        <g
-          stroke="#11152b"
-          strokeWidth="4.2"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-          fill="#11152b"
-        >
-          <path
-            fill="#bdcce6"
-            d="M33 87Q25 95 18 87Q13 82 18 74L49 37Q37 6 71 5L58 23L69 32L85 14Q95 45 63 48Z"
-          />
-          <path stroke="#ffffff" d="M36 64L54 42" />
           {paw}
         </g>
       </svg>

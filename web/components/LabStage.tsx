@@ -8,6 +8,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { specialists } from "@/lib/crew";
+import { useOrbitDrag } from "@/lib/useOrbitDrag";
 import { gesture } from "@/lib/gesture";
 import { portraits, supervisor } from "./Portrait";
 
@@ -41,6 +42,7 @@ export function LabStage() {
     if (focus) button.focus({ preventScroll: true });
     gesture(button, i);
   }
+  const drag = useOrbitDrag(pick);
   function navigate(e: KeyboardEvent) {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const moves: Record<string, number> = {
@@ -70,26 +72,21 @@ export function LabStage() {
             ? undefined
             : ({
                 "--fur": member.fur,
-                "--x": member.x + "%",
-                "--y": member.y + "%",
-                "--mx": member.mx + "%",
-                "--my": member.my + "%",
-                "--i": i,
+                "--slot": i - 1,
+                "--count": specialists.length,
               } as CSSProperties);
           return (
             <Button
               unstyled
               key={member.name}
-              className={
-                lead ? "agent lead" : member.x > 50 ? "agent flip" : "agent"
-              }
+              className={lead ? "agent lead" : "agent"}
+              {...drag(i)}
               style={style}
               aria-label={member.name}
               aria-pressed={i === selected}
               onPointerEnter={(e: React.PointerEvent<HTMLButtonElement>) => {
                 if (e.pointerType === "mouse") gesture(e.currentTarget, i);
               }}
-              onClick={() => pick(i)}
             >
               {lead ? (
                 <span className="actor">{supervisor}</span>
@@ -104,8 +101,10 @@ export function LabStage() {
         })}
       </div>
       <div className="talk" role="status" aria-atomic="true">
-        <div className="name">{speaker.name}</div>
-        <p>{speaker.line}</p>
+        <div key={speaker.name} className="name">
+          {speaker.name}
+        </div>
+        <p key={speaker.line}>{speaker.line}</p>
       </div>
     </>
   );

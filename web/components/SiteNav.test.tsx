@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { SiteNav } from "./SiteNav";
 
@@ -14,9 +14,10 @@ describe("SiteNav", () => {
     expect(darkMark).toHaveAttribute("src", "/logo-dark.svg");
     expect(darkMark).toHaveAttribute("alt", "");
     expect(home).toHaveTextContent("Urukai");
-    expect(
-      screen.getByRole("button", { name: "Install plugin" }),
-    ).toHaveAttribute("aria-haspopup", "dialog");
+    expect(screen.getByRole("button", { name: "install" })).toHaveAttribute(
+      "aria-haspopup",
+      "dialog",
+    );
   });
   it("links the public repository and keeps the theme switch", () => {
     render(<SiteNav />);
@@ -27,6 +28,15 @@ describe("SiteNav", () => {
     expect(screen.getByRole("button", { name: "Dark" })).toBeInTheDocument();
   });
 
+  it("offers a reversible pause for the moving team", () => {
+    render(<SiteNav />);
+    const toggle = screen.getByRole("button", { name: "Pause animations" });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAccessibleName("Resume animations");
+    expect(toggle).toHaveAttribute("data-paused", "true");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("data-paused", "false");
+  });
   it("no longer offers the console routes", () => {
     render(<SiteNav />);
 
