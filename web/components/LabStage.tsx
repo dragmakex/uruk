@@ -72,15 +72,14 @@ export function LabStage() {
             ? undefined
             : ({
                 "--fur": member.fur,
-                "--slot": i - 1,
-                "--count": specialists.length,
+                "--initial-phase": (i - 1) / specialists.length,
               } as CSSProperties);
           return (
             <Button
               unstyled
               key={member.name}
               className={lead ? "agent lead" : "agent"}
-              {...drag(i)}
+              {...(lead ? { onClick: () => pick(0) } : drag(i))}
               style={style}
               aria-label={member.name}
               aria-pressed={i === selected}

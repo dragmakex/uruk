@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { SiteNav } from "./SiteNav";
 
@@ -28,14 +28,9 @@ describe("SiteNav", () => {
     expect(screen.getByRole("button", { name: "Dark" })).toBeInTheDocument();
   });
 
-  it("offers a reversible pause for the moving team", () => {
+  it("keeps only theme and install buttons in the header", () => {
     render(<SiteNav />);
-    const toggle = screen.getByRole("button", { name: "Pause animations" });
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAccessibleName("Resume animations");
-    expect(toggle).toHaveAttribute("data-paused", "true");
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute("data-paused", "false");
+    expect(screen.getAllByRole("button")).toHaveLength(2);
   });
   it("no longer offers the console routes", () => {
     render(<SiteNav />);

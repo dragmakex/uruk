@@ -205,6 +205,7 @@ main > h1 {
   padding-block: var(--gap);
 }
 .stage {
+  container-type: size;
   position: relative;
   aspect-ratio: 100/62;
   margin: 0 auto 2cqw;
@@ -216,19 +217,39 @@ main > h1 {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  cursor: grab;
-  touch-action: none;
+  cursor: pointer;
   user-select: none;
   -webkit-touch-callout: none;
   width: 13%;
   border-radius: var(--radius);
 }
+@property --turn {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
 .agent:not(.lead) {
   z-index: 1;
-  --start: calc((var(--slot) + 2) * 100% / var(--count));
-  offset-path: inset(11% round 23%);
-  offset-rotate: 0deg;
-  offset-distance: var(--start);
+  cursor: grab;
+  touch-action: none;
+  left: 50%;
+  top: 50%;
+  --rx: 0.39;
+  --ry: 0.39;
+  --angle: calc((var(--phase, var(--initial-phase)) + var(--turn, 0)) * 1turn);
+  --x: cos(var(--angle));
+  --y: sin(var(--angle));
+  /* A rounded rectangle leaves room around the central portrait. */
+  --scale: calc(
+    var(--orbit-radius, 1) / pow(pow(var(--x), 4) + pow(var(--y), 4), 0.25)
+  );
+  --dx: calc(100cqw * var(--rx) * var(--x) * var(--scale));
+  --dy: calc(100cqh * var(--ry) * var(--y) * var(--scale));
+  transform: translate(-50%, -50%)
+    translate(
+      clamp(50% - 50cqw, var(--dx), 50cqw - 50%),
+      clamp(50% - 50cqh, var(--dy), 50cqh - 50%)
+    );
 }
 .agent:not(.lead):is(:hover, :focus-visible, [aria-pressed="true"]) {
   z-index: 2;
@@ -356,18 +377,13 @@ main > h1 {
   font-weight: 600;
   color: var(--accent);
 }
-@media (prefers-reduced-motion: reduce) {
-  .motion {
-    display: none;
-  }
-}
 @media (prefers-reduced-motion: no-preference) {
   @keyframes orbit {
     from {
-      offset-distance: var(--start);
+      --turn: 0;
     }
     to {
-      offset-distance: calc(var(--start) + 100%);
+      --turn: 1;
     }
   }
   @keyframes point {
@@ -415,16 +431,10 @@ main > h1 {
   .spark path + path {
     animation-delay: -1.3s;
   }
-  .stage:has(.agent:is(:focus-visible, [data-held])) .agent:not(.lead),
-  body:has(.motion[data-paused="true"], dialog[open])
-    .stage
-    :is(.agent, .hand, .spark path) {
+  .stage .agent[data-held] {
     animation-play-state: paused;
   }
   @media (hover: hover) {
-    .stage:has(.agent:hover) .agent:not(.lead) {
-      animation-play-state: paused;
-    }
     .agent:hover .disc {
       scale: 1.04;
     }
@@ -432,8 +442,7 @@ main > h1 {
   .talk > *,
   .command,
   .feedback span,
-  .theme-toggle-icon,
-  .motion svg {
+  .theme-toggle-icon {
     animation: appear 220ms var(--ease-spring);
   }
   .feedback span {
@@ -458,8 +467,7 @@ main > h1 {
       scale 220ms var(--ease-spring),
       box-shadow 180ms;
   }
-  .agent[data-held] .disc,
-  .lead[data-held] .actor {
+  .agent[data-held] .disc {
     scale: 1.04;
   }
   :is(.btn, .icon, .brand):active {
@@ -593,7 +601,7 @@ dialog a {
     margin: 4cqw auto 6cqw;
   }
   .agent:not(.lead) {
-    offset-path: inset(11% 15% round 16%);
+    --rx: 0.35;
     width: 28%;
   }
   .disc {
