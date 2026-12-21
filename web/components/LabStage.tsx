@@ -1,5 +1,6 @@
 "use client";
 import { Button } from "./Button";
+import { publishMet } from "./MetCount";
 import {
   useRef,
   useState,
@@ -9,7 +10,7 @@ import {
 } from "react";
 import { specialists } from "@/lib/crew";
 import { gesture } from "@/lib/gesture";
-import { orbits, portraits, supervisor } from "./Portrait";
+import { portraits, supervisor } from "./Portrait";
 
 const arrow = (
   <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -20,7 +21,6 @@ const team = [
   {
     name: "Supervisor",
     line: "I lead the research. Let me introduce my team.",
-    tone: "#8be4d9",
   },
   ...specialists,
 ] as const;
@@ -30,6 +30,9 @@ export function LabStage() {
   const [selected, select] = useState(0);
   const [visited, visit] = useState(new Set<number>());
   const speaker = team[selected]!;
+  useEffect(() => {
+    publishMet(visited.size);
+  }, [visited.size]);
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     function stop() {
@@ -66,7 +69,11 @@ export function LabStage() {
   return (
     <div
       onKeyDown={navigate}
-      style={{ "--accent": speaker.tone } as CSSProperties}
+      style={
+        "tone" in speaker
+          ? ({ "--accent": speaker.tone } as CSSProperties)
+          : undefined
+      }
     >
       <div
         ref={stage}
@@ -74,7 +81,6 @@ export function LabStage() {
         role="group"
         aria-label="Research team"
       >
-        {orbits}
         {team.map((member, i) => {
           const lead = member.name === "Supervisor";
           const style = lead
@@ -86,6 +92,7 @@ export function LabStage() {
                 "--y": member.y + "%",
                 "--mx": member.mx + "%",
                 "--my": member.my + "%",
+                "--i": i,
               } as CSSProperties);
           return (
             <Button
@@ -149,14 +156,6 @@ export function LabStage() {
           <b>Select a portrait or use the arrow keys.</b>
           <span>Tap a portrait or use the arrows.</span>
         </p>
-        <div className="headcount">
-          <span aria-hidden="true">
-            {specialists.map(({ name }, i) => (
-              <i key={name} className={visited.has(i + 1) ? "met" : ""} />
-            ))}
-          </span>
-          {`${visited.size}/${specialists.length} met`}
-        </div>
       </div>
     </div>
   );

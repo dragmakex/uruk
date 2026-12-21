@@ -1,43 +1,5 @@
 import Image from "next/image";
 
-export const orbits = (
-  <>
-    <svg className="track desktop" viewBox="0 0 1000 520" aria-hidden="true">
-      <g stroke="currentColor" fill="none">
-        <ellipse cx="500" cy="250" rx="415" ry="228" />
-        <ellipse cx="500" cy="250" rx="428" ry="237" strokeDasharray="2 10" />
-        <circle cx="500" cy="256" r="216" fill="var(--halo)" />
-        <circle
-          cx="500"
-          cy="256"
-          r="226"
-          strokeDasharray="1 6"
-          strokeWidth="3"
-        />
-        <path d="M33 250h95m744 0h95M500 12V55" />
-      </g>
-      <g fill="var(--mint)">
-        <path d="M85 241l4 9-4 9-4-9zm830 0 4 9-4 9-4-9zM500 16l5 6-5 6-5-6z" />
-        <circle cx="85" cy="250" r="2" />
-        <circle cx="915" cy="250" r="2" />
-      </g>
-      <g fill="var(--sub)">
-        <path d="M250 183l2 9 8 2-8 2-2 9-2-9-8-2 8-2zm550 121 2 9 8 2-8 2-2 9-2-9-8-2 8-2zM727 96l1.5 6 6 2-6 2-1.5 6-1.5-6-6-2 6-2z" />
-        <circle cx="272" cy="169" r="2" />
-        <circle cx="775" cy="328" r="2.5" />
-        <circle cx="200" cy="280" r="2.5" />
-      </g>
-    </svg>
-    <svg className="track mobile" viewBox="0 0 400 476" aria-hidden="true">
-      <g fill="none" stroke="currentColor">
-        <ellipse cx="200" cy="231" rx="164" ry="190" />
-        <ellipse cx="200" cy="231" rx="172" ry="196" strokeDasharray="1 5" />
-        <circle cx="200" cy="231" r="103" fill="var(--halo)" />
-        <circle cx="200" cy="231" r="109" strokeDasharray="1 4" />
-      </g>
-    </svg>
-  </>
-);
 export const supervisor = (
   <>
     <Image
