@@ -310,6 +310,7 @@ main > h1 {
   opacity: 1;
 }
 .lead {
+  z-index: 4;
   width: 32%;
   left: 50%;
   top: 50%;
