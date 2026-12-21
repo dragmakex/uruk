@@ -41,6 +41,14 @@ for (const [catalog, manifest] of [
     },
   );
 }
+test("Agent Plugins 1.0 exposes the same identity and version", () => {
+  const { $schema, ...metadata } = json("plugins/urukai/plugin.json");
+  assert.equal(
+    $schema,
+    "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  );
+  assert.deepEqual(metadata, json("plugins/urukai/.claude-plugin/plugin.json"));
+});
 test("Codex listing includes short copy and both packaged icons", () => {
   const listing = json("plugins/urukai/.codex-plugin/plugin.json").interface;
   assert.ok(listing.shortDescription.length <= 30);
