@@ -1,5 +1,7 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { expect, it, vi } from "vitest";
 import LandingPage from "./page";
 
@@ -47,10 +49,21 @@ it("keeps the Supervisor and eight unique, selectable roles", () => {
     expect(b).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("status")).toHaveTextContent(name);
   }
-  expect(screen.getByText("8/8 met")).toBeVisible();
+  expect(screen.getByText("8/8")).toBeVisible();
+  expect(screen.getByText("8/8").closest("header")).toBeTruthy();
   fireEvent.keyDown(screen.getByRole("button", { name: "Tools" }), {
     key: "ArrowRight",
   });
   expect(screen.getByRole("button", { name: "Supervisor" })).toHaveFocus();
   expect(screen.getByRole("status")).toHaveTextContent("met everyone");
+});
+
+it("paints the interface blue and white, never green", () => {
+  const css = readFileSync(
+    path.join(import.meta.dirname, "globals.css"),
+    "utf8",
+  );
+  expect(css).not.toMatch(/mint|8be4d9|00655f|84e7d9|d9e8ea/i);
+  expect(css).not.toMatch(/\.track\b/);
+  expect(css).toMatch(/@keyframes bob/);
 });

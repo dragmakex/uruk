@@ -26,5 +26,5 @@ is not used here).
 
 - `app/page.tsx` composes `SiteNav` and `LabStage`. The layout applies the theme before paint.
 - `components/InstallPlugin.tsx` shows one copy action per command. Check commands against the [plugin guide](../plugins/urukai/README.md) in disposable host profiles.
-- `components/Portrait.tsx` contains the inline scientist illustrations, props and orbit tracks. `lib/crew.ts` maps labels to desktop and phone positions. `lib/gesture.ts` animates selections unless reduced motion is enabled.
+- `components/Portrait.tsx` contains the inline scientist illustrations and props. `components/MetCount.tsx` mirrors stage progress into the header count. `lib/crew.ts` maps labels to desktop and phone positions. `lib/gesture.ts` animates selections unless reduced motion is enabled.
 - `components/LabStage.tsx` handles selection, focus, progress and captions. With focus in the stage, use left/right, Home, End or Escape. Check every portrait and the native dialog in a real browser in both themes.
