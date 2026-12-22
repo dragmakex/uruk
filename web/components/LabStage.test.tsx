@@ -8,7 +8,7 @@ it("shows only the portraits and role caption, without navigation prompts", () =
   expect(screen.queryByRole("button", { name: /^(Search|Tools)$/ })).toBeNull();
   expect(screen.queryAllByText(/portrait|arrow/i)).toHaveLength(0);
   expect(screen.getByRole("status")).toHaveTextContent(
-    "I guide the research and weigh the evidence.",
+    "I lead the research team.",
   );
 });
 
