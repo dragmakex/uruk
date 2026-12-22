@@ -5,7 +5,8 @@ export default function LandingPage() {
     <>
       <SiteNav />
       <main id="main">
-        <h1 id="team-heading">Autonomous research team</h1>
+        <h1>URUKAI</h1>
+        <p id="team-heading">autonomous research team</p>
         <LabStage />
       </main>
     </>

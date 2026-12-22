@@ -32,9 +32,12 @@ it("offers one copy button per command, never a download", async () => {
 
 it("keeps the Supervisor and six unique, selectable roles", () => {
   const { container } = render(<LandingPage />);
-  const title = "Autonomous research team";
-  expect(screen.getByRole("heading", { level: 1, name: title })).toBeVisible();
-  expect(screen.getByRole("group", { name: title })).toBeVisible();
+  const subtitle = "autonomous research team";
+  expect(
+    screen.getByRole("heading", { level: 1, name: "URUKAI" }),
+  ).toBeVisible();
+  expect(screen.getByText(subtitle)).toBeVisible();
+  expect(screen.getByRole("group", { name: subtitle })).toBeVisible();
   expect(container.querySelectorAll("svg.critter")).toHaveLength(6);
   const header = screen.getByRole("banner");
   const initialHeader = header.textContent;

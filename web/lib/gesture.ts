@@ -30,7 +30,13 @@ export function gesture(b: HTMLButtonElement, i: number) {
     },
     tween,
   );
-  if (!i) return;
+  if (!i) {
+    const wink = actor.querySelector(".wink");
+    for (const animation of wink?.getAnimations({ subtree: true }) ?? []) {
+      animation.currentTime = animation.effect?.getTiming().delay ?? 0;
+    }
+    return;
+  }
   actor
     .querySelector(".eyes")
     ?.animate(
