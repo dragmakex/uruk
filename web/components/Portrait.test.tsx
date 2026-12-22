@@ -22,3 +22,11 @@ it("separates the raised hand and both stars from the still portrait", () => {
   expect(container.querySelector(".hand")).not.toBeNull();
   expect(container.querySelectorAll(".spark path")).toHaveLength(2);
 });
+
+it("keeps the wink and glitter decorative and separate from the still image", () => {
+  const { container } = render(<>{supervisor}</>);
+  const wink = container.querySelector(".wink");
+  expect(wink).toHaveAttribute("aria-hidden", "true");
+  expect(wink?.querySelector(".lid")).not.toBeNull();
+  expect(wink?.querySelector(".glitter")).not.toBeNull();
+});

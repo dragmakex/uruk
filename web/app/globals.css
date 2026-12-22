@@ -67,8 +67,7 @@ p {
   margin: 0;
 }
 h1,
-h2,
-.brand {
+h2 {
   font-size: clamp(1.25rem, 2.4vw, 1.625rem);
   font-weight: 650;
   letter-spacing: -0.035em;
@@ -107,7 +106,6 @@ button * {
   pointer-events: none;
 }
 header,
-.brand,
 .controls,
 .title,
 .command,
@@ -122,8 +120,8 @@ header {
   margin-bottom: auto;
 }
 .brand {
-  color: inherit;
-  text-decoration: none;
+  display: grid;
+  place-items: center;
   min-height: var(--control);
   min-width: var(--control);
 }
@@ -213,7 +211,17 @@ main {
   text-align: center;
 }
 main > h1 {
-  padding-block: var(--gap);
+  font-size: clamp(1.625rem, 4svh, 2.5rem);
+  line-height: 1.1;
+  letter-spacing: 0.04em;
+  font-weight: 750;
+}
+#team-heading {
+  margin: 3px 0 var(--gap);
+  color: var(--sub);
+  font-size: clamp(0.9375rem, 2svh, 1.1875rem);
+  line-height: 1.25;
+  font-weight: 500;
 }
 .stage {
   container-type: size;
@@ -348,6 +356,16 @@ main > h1 {
 .lead .label {
   padding-inline: 16px;
 }
+.wink {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.lid,
+.glitter {
+  opacity: 0;
+}
 .lead:focus-visible .label {
   outline: 3px solid var(--accent);
   outline-offset: 3px;
@@ -390,6 +408,42 @@ main > h1 {
   color: var(--accent);
 }
 @media (prefers-reduced-motion: no-preference) {
+  @keyframes wink {
+    0%,
+    6%,
+    100% {
+      opacity: 0;
+    }
+    1%,
+    4.5% {
+      opacity: 1;
+    }
+  }
+  @keyframes glitter {
+    0%,
+    1% {
+      opacity: 0;
+      transform: scale(0.25) rotate(-12deg);
+    }
+    3%,
+    5% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    9%,
+    100% {
+      opacity: 0;
+      transform: translate(4%, -4%) scale(0.6) rotate(12deg);
+    }
+  }
+  .lid {
+    animation: wink 8s ease-in-out 1.6s infinite;
+  }
+  .glitter {
+    transform-box: fill-box;
+    transform-origin: left center;
+    animation: glitter 8s ease-out 1.6s infinite;
+  }
   @keyframes orbit {
     from {
       --turn: 0;
@@ -596,10 +650,6 @@ dialog a {
   .controls {
     gap: var(--gap);
   }
-  .brand img {
-    width: 30px;
-    height: 30px;
-  }
   .install {
     min-width: 80px;
     padding-inline: 12px;
@@ -646,21 +696,12 @@ dialog a {
     font-size: 0.8125rem;
   }
 }
-@media (max-width: 380px) {
-  .brand {
-    justify-content: center;
-  }
-  .brand span {
-    display: none;
-  }
-  .brand img {
-    width: 34px;
-    height: 34px;
-  }
-}
 @media (max-height: 680px) and (max-width: 700px) {
+  #team-heading {
+    margin-bottom: 0;
+  }
   .stage {
-    margin: 4cqw auto;
+    margin: 3cqw auto;
     aspect-ratio: 100/108;
   }
   .talk {

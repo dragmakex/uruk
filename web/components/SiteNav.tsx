@@ -24,7 +24,6 @@ export function SiteNav() {
           height={34}
           unoptimized
         />
-        <span>Urukai</span>
       </Link>
       <nav className="nav-links controls" aria-label="Primary">
         <Button

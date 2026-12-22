@@ -18,6 +18,33 @@ export const supervisor = (
         draggable={false}
       />
     </picture>
+    <svg className="wink" aria-hidden="true" viewBox="0 0 1052 800">
+      <g className="lid">
+        <path
+          fill="#fddac4"
+          d="M548 336Q587 298 665 298L670 330Q634 364 552 355Z"
+        />
+        <path fill="#b57864" d="M566 330Q606 307 641 318Q602 312 566 330" />
+        <path
+          fill="#100f19"
+          d="M557 347Q591 318 639 325L655 317L649 326L664 324L645 335Q597 328 557 347"
+        />
+      </g>
+      <g
+        className="glitter"
+        fill="#fff"
+        stroke="#80baff"
+        strokeWidth="3"
+        strokeLinejoin="round"
+      >
+        <path d="M689 280Q693 319 724 321Q693 326 689 362Q685 326 654 321Q685 318 689 280Z" />
+        <path
+          fill="#a9d8ff"
+          d="M735 245L741 266L759 272L741 278L735 299L729 278L711 272L729 266Z"
+        />
+        <path d="M742 330L746 344L760 348L746 352L742 366L738 352L724 348L738 344Z" />
+      </g>
+    </svg>
     <Image
       className="hand"
       src="/images/hand.webp"
