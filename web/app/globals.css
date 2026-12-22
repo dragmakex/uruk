@@ -398,9 +398,13 @@ main > h1 {
   padding: 16px;
   min-height: 100px;
   gap: 4px;
-  text-wrap: balance;
   font-size: clamp(1rem, 1.8cqw, 1.1875rem);
   letter-spacing: -0.012em;
+}
+.talk p {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .name {
   font-size: var(--caption);

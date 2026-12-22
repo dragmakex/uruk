@@ -11,6 +11,7 @@
  *   - the global navigation overlaps, wraps, or grows past 80px,
  *   - a control is smaller than the 44px target,
  *   - header controls have different heights or top edges,
+ *   - an agent description wraps or loses text,
  *   - `nowrap` text is clipped without an ellipsis.
  *
  * Usage:
@@ -396,6 +397,24 @@ try {
         fullPage: true,
       });
 
+      const agents = await page.locator(".stage button").all();
+      if (agents.length !== 7) failures.push("expected seven agents");
+      const status = page.getByRole("status");
+      for (const agent of agents) {
+        const role = await agent.getAttribute("aria-label");
+        await agent.press("Enter");
+        const fits = await status.locator("p").evaluate((line) => {
+          const range = document.createRange();
+          range.selectNodeContents(line);
+          return (
+            range.getClientRects().length === 1 &&
+            line.scrollWidth <= line.clientWidth
+          );
+        });
+        if ((await status.locator(".name").textContent()) !== role || !fits) {
+          failures.push(`${role} needs one full line of description`);
+        }
+      }
       report.push({ width, name, url, ...result, failures });
       if (failures.length === 0) {
         console.log(`PASS ${width}px ${name}`);

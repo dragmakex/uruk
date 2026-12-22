@@ -15,7 +15,7 @@ import { portraits, supervisor } from "./Portrait";
 const team = [
   {
     name: "Supervisor",
-    line: "I guide the research and weigh the evidence.",
+    line: "I lead the research team.",
   },
   ...specialists,
 ] as const;
